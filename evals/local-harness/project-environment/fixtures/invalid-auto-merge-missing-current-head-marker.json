@@ -1,0 +1,33 @@
+{
+  "name": "invalid-auto-merge-missing-current-head-marker",
+  "valid": false,
+  "mutations": [
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const APPROVAL_CONTEXT = 'human-approved/current-head';",
+      "to": "const APPROVAL_CONTEXT = 'human-approved/stale-head';"
+    },
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const APPROVAL_CONTEXT = 'human-approved/current-head';",
+      "to": "const APPROVAL_CONTEXT = 'human-approved/stale-head';"
+    },
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const APPROVAL_CONTEXT = 'human-approved/current-head';",
+      "to": "const APPROVAL_CONTEXT = 'human-approved/stale-head';"
+    },
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const APPROVAL_CONTEXT = 'human-approved/current-head';",
+      "to": "const APPROVAL_CONTEXT = 'human-approved/stale-head';"
+    }
+  ],
+  "expectedErrors": [
+    "auto-merge.yml must require current-head human approval marker"
+  ]
+}

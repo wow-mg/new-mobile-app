@@ -1,0 +1,33 @@
+{
+  "name": "invalid-auto-merge-missing-human-label",
+  "valid": false,
+  "mutations": [
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const HUMAN_LABEL = 'human-approved';",
+      "to": "const HUMAN_LABEL = 'human-reviewed';"
+    },
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const HUMAN_LABEL = 'human-approved';",
+      "to": "const HUMAN_LABEL = 'human-reviewed';"
+    },
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const HUMAN_LABEL = 'human-approved';",
+      "to": "const HUMAN_LABEL = 'human-reviewed';"
+    },
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "const HUMAN_LABEL = 'human-approved';",
+      "to": "human-reviewed"
+    }
+  ],
+  "expectedErrors": [
+    "auto-merge.yml must require exact human-approved label"
+  ]
+}
