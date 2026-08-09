@@ -1146,6 +1146,230 @@ exports[`POOL+KO participant published display flow captures the participant bra
           결제 · 환불 · 대진표 · 점수 입력 · 결과 확정은 운영자 안내에 따라 순차적으로 제공됩니다.
         </Text>
       </View>
+      <View
+        style={
+          {
+            "borderTopColor": "#e5e7eb",
+            "borderTopWidth": 1,
+            "gap": 4,
+            "paddingTop": 14,
+          }
+        }
+        testID="company-legal-footer"
+      >
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          (주) 와우매니지먼트그룹
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          대표자: 장상진
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          사업자등록번호: 604-88-01570
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          주소: 서울특별시 강남구 도산대로46길 21, 비132호(논현동, 한진로즈힐아파트)
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          개인정보처리방침 담당자: 홍승표
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          대표번호: 02-570-1900
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          판매상품: 피클볼 대회 참가권, 레슨 예약, 코트 대관, 행사/클리닉 참가권
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름
+        </Text>
+        <View
+          style={
+            {
+              "alignItems": "center",
+              "flexDirection": "row",
+              "flexWrap": "wrap",
+              "gap": 8,
+              "marginTop": 6,
+            }
+          }
+        >
+          <View
+            accessibilityRole="link"
+            accessibilityState={
+              {
+                "busy": undefined,
+                "checked": undefined,
+                "disabled": undefined,
+                "expanded": undefined,
+                "selected": undefined,
+              }
+            }
+            accessibilityValue={
+              {
+                "max": undefined,
+                "min": undefined,
+                "now": undefined,
+                "text": undefined,
+              }
+            }
+            accessible={true}
+            collapsable={false}
+            focusable={true}
+            onBlur={[Function]}
+            onClick={[Function]}
+            onFocus={[Function]}
+            onResponderGrant={[Function]}
+            onResponderMove={[Function]}
+            onResponderRelease={[Function]}
+            onResponderTerminate={[Function]}
+            onResponderTerminationRequest={[Function]}
+            onStartShouldSetResponder={[Function]}
+            testID="mypage-privacy-link"
+          >
+            <Text
+              style={
+                {
+                  "color": "#2f7d4b",
+                  "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+                  "fontSize": 14,
+                  "fontWeight": "900",
+                }
+              }
+            >
+              개인정보처리방침
+            </Text>
+          </View>
+          <Text
+            style={
+              {
+                "color": "#6b7280",
+                "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+                "fontSize": 13,
+                "lineHeight": 19,
+              }
+            }
+          >
+            ·
+          </Text>
+          <View
+            accessibilityRole="link"
+            accessibilityState={
+              {
+                "busy": undefined,
+                "checked": undefined,
+                "disabled": undefined,
+                "expanded": undefined,
+                "selected": undefined,
+              }
+            }
+            accessibilityValue={
+              {
+                "max": undefined,
+                "min": undefined,
+                "now": undefined,
+                "text": undefined,
+              }
+            }
+            accessible={true}
+            collapsable={false}
+            focusable={true}
+            onBlur={[Function]}
+            onClick={[Function]}
+            onFocus={[Function]}
+            onResponderGrant={[Function]}
+            onResponderMove={[Function]}
+            onResponderRelease={[Function]}
+            onResponderTerminate={[Function]}
+            onResponderTerminationRequest={[Function]}
+            onStartShouldSetResponder={[Function]}
+            testID="mypage-terms-link"
+          >
+            <Text
+              style={
+                {
+                  "color": "#2f7d4b",
+                  "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+                  "fontSize": 14,
+                  "fontWeight": "900",
+                }
+              }
+            >
+              이용약관
+            </Text>
+          </View>
+        </View>
+      </View>
     </View>
   </RCTScrollView>
   <View
@@ -1674,6 +1898,230 @@ exports[`POOL+KO participant published display flow keeps the existing app games
         >
           결제 · 환불 · 대진표 · 점수 입력 · 결과 확정은 운영자 안내에 따라 순차적으로 제공됩니다.
         </Text>
+      </View>
+      <View
+        style={
+          {
+            "borderTopColor": "#e5e7eb",
+            "borderTopWidth": 1,
+            "gap": 4,
+            "paddingTop": 14,
+          }
+        }
+        testID="company-legal-footer"
+      >
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          (주) 와우매니지먼트그룹
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          대표자: 장상진
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          사업자등록번호: 604-88-01570
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          주소: 서울특별시 강남구 도산대로46길 21, 비132호(논현동, 한진로즈힐아파트)
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          개인정보처리방침 담당자: 홍승표
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          대표번호: 02-570-1900
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          판매상품: 피클볼 대회 참가권, 레슨 예약, 코트 대관, 행사/클리닉 참가권
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름
+        </Text>
+        <View
+          style={
+            {
+              "alignItems": "center",
+              "flexDirection": "row",
+              "flexWrap": "wrap",
+              "gap": 8,
+              "marginTop": 6,
+            }
+          }
+        >
+          <View
+            accessibilityRole="link"
+            accessibilityState={
+              {
+                "busy": undefined,
+                "checked": undefined,
+                "disabled": undefined,
+                "expanded": undefined,
+                "selected": undefined,
+              }
+            }
+            accessibilityValue={
+              {
+                "max": undefined,
+                "min": undefined,
+                "now": undefined,
+                "text": undefined,
+              }
+            }
+            accessible={true}
+            collapsable={false}
+            focusable={true}
+            onBlur={[Function]}
+            onClick={[Function]}
+            onFocus={[Function]}
+            onResponderGrant={[Function]}
+            onResponderMove={[Function]}
+            onResponderRelease={[Function]}
+            onResponderTerminate={[Function]}
+            onResponderTerminationRequest={[Function]}
+            onStartShouldSetResponder={[Function]}
+            testID="mypage-privacy-link"
+          >
+            <Text
+              style={
+                {
+                  "color": "#2f7d4b",
+                  "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+                  "fontSize": 14,
+                  "fontWeight": "900",
+                }
+              }
+            >
+              개인정보처리방침
+            </Text>
+          </View>
+          <Text
+            style={
+              {
+                "color": "#6b7280",
+                "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+                "fontSize": 13,
+                "lineHeight": 19,
+              }
+            }
+          >
+            ·
+          </Text>
+          <View
+            accessibilityRole="link"
+            accessibilityState={
+              {
+                "busy": undefined,
+                "checked": undefined,
+                "disabled": undefined,
+                "expanded": undefined,
+                "selected": undefined,
+              }
+            }
+            accessibilityValue={
+              {
+                "max": undefined,
+                "min": undefined,
+                "now": undefined,
+                "text": undefined,
+              }
+            }
+            accessible={true}
+            collapsable={false}
+            focusable={true}
+            onBlur={[Function]}
+            onClick={[Function]}
+            onFocus={[Function]}
+            onResponderGrant={[Function]}
+            onResponderMove={[Function]}
+            onResponderRelease={[Function]}
+            onResponderTerminate={[Function]}
+            onResponderTerminationRequest={[Function]}
+            onStartShouldSetResponder={[Function]}
+            testID="mypage-terms-link"
+          >
+            <Text
+              style={
+                {
+                  "color": "#2f7d4b",
+                  "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+                  "fontSize": 14,
+                  "fontWeight": "900",
+                }
+              }
+            >
+              이용약관
+            </Text>
+          </View>
+        </View>
       </View>
     </View>
   </RCTScrollView>
