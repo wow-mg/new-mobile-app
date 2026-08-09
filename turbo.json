@@ -2,11 +2,21 @@
   "$schema": "https://turborepo.dev/schema.json",
   "tasks": {
     "build": {
-      "outputs": ["dist/**"]
+      "outputs": [
+        "dist/**"
+      ]
     },
-    "lint": {},
+    "lint": {
+      "dependsOn": [
+        "^build",
+        "build"
+      ]
+    },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build",
+        "build"
+      ]
     }
   }
 }
