@@ -17,26 +17,19 @@ if [[ ! "${agent_slug}" =~ ^[a-z][a-z0-9._-]*$ ]]; then
 fi
 
 case "${agent_slug}" in
-  chiara) agent_name="Chiara"; role_label="Product Planning" ;;
-  ana) agent_name="Ana"; role_label="Design" ;;
-  anong) agent_name="Anong"; role_label="Mobile App Dev" ;;
-  zara) agent_name="Zara"; role_label="Mobile Architecture" ;;
-  pierre) agent_name="Pierre"; role_label="Backend" ;;
-  chaeyeon) agent_name="Chaeyeon"; role_label="QA Release" ;;
-  *)
-    normalized_role="$(printf '%s' "${ROLE_VALUE}" | tr '[:upper:]_' '[:lower:]-' | tr -d ' ')"
-    case "${normalized_role}" in
-      product/planning|product-planning) role_label="Product Planning" ;;
-      design) role_label="Design" ;;
-      mobile-architect|mobilearchitecture) role_label="Mobile Architecture" ;;
-      mobile-app-dev|mobileappdev) role_label="Mobile App Dev" ;;
-      backend/api-integrator|backend-api-integrator|backendapiintegrator) role_label="Backend" ;;
-      qa/release|qa-release|qarelease) role_label="QA Release" ;;
-      *) echo "git identity preflight failed: unknown agent/role mapping" >&2; exit 1 ;;
-    esac
-    agent_name="$(printf '%s' "${agent_slug:0:1}" | tr '[:lower:]' '[:upper:]')${agent_slug:1}"
-    ;;
+  chiara) agent_name="Chiara"; role_label="Product Planning"; expected_role="Product/Planning" ;;
+  ana) agent_name="Ana"; role_label="Design"; expected_role="Design" ;;
+  anong) agent_name="Anong"; role_label="Mobile App Dev"; expected_role="Mobile App Dev" ;;
+  zara) agent_name="Zara"; role_label="Mobile Architecture"; expected_role="Mobile Architect" ;;
+  pierre) agent_name="Pierre"; role_label="Backend"; expected_role="Backend/API Integrator" ;;
+  chaeyeon) agent_name="Chaeyeon"; role_label="QA Release"; expected_role="QA/Release" ;;
+  *) echo "git identity preflight failed: unknown agent/role mapping" >&2; exit 1 ;;
 esac
+
+if [[ -n "${ROLE_VALUE}" && "${ROLE_VALUE}" != "${expected_role}" ]]; then
+  echo "git identity preflight failed: known agent/role mismatch" >&2
+  exit 1
+fi
 
 expected_name="${agent_name} (WowMG ${role_label} Agent)"
 expected_email="${agent_slug}@wow-mg.com"

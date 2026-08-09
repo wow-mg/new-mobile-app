@@ -32,9 +32,13 @@ Use this redacted shape for `/workspace/state/pod-role-bootstrap-report.json`.
     "hook_trust_statuses": ["trusted"],
     "ephemeral_thread": true
   },
+  "github_auth": {
+    "status": "ready | blocked",
+    "remediation": "null | operator verifies the organization-managed GitHub credential injection for this pod and reruns pod-role-bootstrap | operator attaches the existing organization-managed GitHub credential to the new pod using the same mount/injection mechanism as existing pods, or a human runs gh auth login interactively in the new pod terminal"
+  },
   "package_manager": {
     "expected": "pnpm@9.15.9",
-    "status": "checked by bootstrap and preflight"
+    "status": "not_started | activated | install_completed"
   },
   "preflight": {
     "status": "available | blocked | skipped",
@@ -45,4 +49,8 @@ Use this redacted shape for `/workspace/state/pod-role-bootstrap-report.json`.
 ```
 
 Never include auth token values, API keys, OAuth tokens, refresh tokens,
-passwords, full auth JSON, or full secret-bearing config contents.
+passwords, `hosts.yml` contents, private account values, full auth JSON, or full
+secret-bearing config contents. GitHub auth readiness does not establish or
+report managed-mount versus interactive-login provenance. Environment-variable
+presence may select remediation, but neither the variable name nor its value is
+persisted in this report.

@@ -1,6 +1,6 @@
 ---
-name: "pod-role-bootstrap"
-description: "Bootstrap WonderMove pods with deterministic Git identity, prompt-free Codex trust, pinned pnpm, and redacted readiness proof."
+name: pod-role-bootstrap
+description: Bootstrap WonderMove pods with deterministic Git identity, prompt-free Codex trust, pinned pnpm, and redacted readiness proof.
 ---
 
 # Pod Role Bootstrap
@@ -20,8 +20,8 @@ Runtime path:
 
 - Never print auth tokens, API keys, OAuth tokens, refresh tokens, passwords,
   secret values, or full secret-bearing config.
-- Report auth, GitHub, EAS, MCP, Git identity, and config readiness as status
-  only.
+- Report auth, GitHub, EAS, MCP, Git identity, and config readiness as status only.
+- Do not print auth token values.
 - The approved WowMG Git identity is non-secret attribution metadata. Configure
   it deterministically; do not request per-pod Human approval and do not invent
   another customer identity.
@@ -66,7 +66,7 @@ novelty.
 A linked worktree is managed when its Git common-directory repository root is
 listed in `/workspace/CODEX_MANAGED_PATHS.md`.
 
-### 2. Run mandatory identity and Codex trust preflight
+### 2. Run mandatory identity, Codex trust, and GitHub auth preflight
 
 Run immediately after checkout/worktree and managed-path validation, before
 Corepack, dependency installation, repo preflight, or Codex work.
@@ -119,6 +119,41 @@ agent or role mappings fail closed rather than guessing.
 Project trust is keyed to the underlying Git project root, so linked worktrees
 resolve to the shared canonical repository trust key.
 
+#### GitHub auth readiness
+
+After identity and Codex trust, require `gh auth status` to exit successfully
+before package setup or later work that may require push. Discard its stdout and
+stderr: report only `ready` or `blocked`, never tokens, `hosts.yml` contents,
+private account values, hosts, or secret-bearing config. Readiness does not
+establish managed-mount versus interactive-login provenance.
+
+The common pod template or platform owns credential injection. When the
+operator supplies a secret-only runtime variable, GitHub CLI consumes it from
+the existing process environment without bootstrap reading, echoing, copying,
+or persisting its value. Prefer `GH_TOKEN`; accept `GITHUB_TOKEN` for GitHub CLI
+compatibility. Detect only whether either variable is set, checking `GH_TOKEN`
+first, and never log the environment or pass a credential as a command
+argument. Bootstrap does not fetch from Secret Store, copy `hosts.yml`, write
+plaintext credentials, or implement Kubernetes/platform mounting.
+
+If an injected variable is present but readiness fails, report exactly:
+
+```text
+operator verifies the organization-managed GitHub credential injection for this pod and reruns pod-role-bootstrap
+```
+
+When no injected variable is present, missing `gh` or unsuccessful status fails
+closed with exactly this managed-injection-first, human-login-fallback
+remediation:
+
+```text
+operator attaches the existing organization-managed GitHub credential to the new pod using the same mount/injection mechanism as existing pods, or a human runs gh auth login interactively in the new pod terminal
+```
+
+Injected auth remains non-interactive. Never ask for a token value in chat and
+never copy credentials. Human device login is fallback only when managed secret
+injection is absent.
+
 Sources:
 
 - `https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md`
@@ -133,9 +168,11 @@ update the reviewed hash manifest through the skill lifecycle, then rerun.
 Use `package.json#packageManager` as SoT. Activate its pinned pnpm before
 `pnpm install --frozen-lockfile`.
 
-Report the exact install plan and wait for approval unless already approved. Set
-`POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true` only after that approval. Without it,
-write a blocked report and exit before installation.
+The agent must report the exact dependency install plan and wait for explicit
+approval unless already approved. Set `POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true`
+only after that approval. Without it, write a blocked report and exit before
+installation. Never treat a prior stage as approval for explicit approval of
+the dependency installation.
 
 A mismatched pnpm version, frozen install failure, or unexpected
 lockfile/manifest/resolved-tree diff blocks readiness. Dependency additions or
@@ -159,8 +196,10 @@ Remaining blocker handling:
 
 - `git-identity-missing` or mismatch after deterministic setup: bootstrap defect;
   stop and report, do not request another Human identity approval.
-- `github-auth-unavailable`: request approved mounted/managed auth or
-  human-present `gh auth login`; never request or print tokens.
+- `github-auth-unavailable`: when injection is detected, request operator
+  verification of that managed injection; otherwise request approved
+  mounted/managed auth with human-present `gh auth login` only as fallback.
+  Never request or print tokens.
 - `no-valid-codex-binary`: restore a valid Codex path and rerun.
 
 ### 5. Write redacted readiness proof
@@ -180,6 +219,8 @@ capabilities.
 - Codex project trust is established noninteractively
 - enabled non-managed project hooks are trusted at reviewed hashes
 - repository-trust and hook-review prompts are absent
+- GitHub auth readiness is `ready`; otherwise the exact injection-aware
+  status-only remediation is reported
 - pnpm matches the repo pin
 - approved frozen install exits 0
 - repo-local Codex preflight exits 0

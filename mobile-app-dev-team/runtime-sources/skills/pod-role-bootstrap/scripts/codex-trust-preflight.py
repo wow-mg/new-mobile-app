@@ -7,11 +7,36 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import select
 import subprocess
 import sys
 import threading
 import time
+
+
+def redact(value: object) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    text = re.sub(
+        r'("(?:token|access_token|refresh_token|api_key|client_secret|key|secret|password|authorization)"\s*:\s*)"[^"]*"',
+        r'\1"***REDACTED***"',
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(r"(\bBearer\s+)[^\s,\"']+", r"\1***REDACTED***", text, flags=re.IGNORECASE)
+    text = re.sub(
+        r"([a-z][a-z0-9+.-]*://)[^/@\s]+@",
+        r"\1***REDACTED***@",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b(token|key|secret|password)([=: ][^\s,]+)",
+        r"\1=***REDACTED***",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return text
 
 
 class AppServer:
@@ -49,7 +74,7 @@ class AppServer:
         assert self.proc.stdout is not None
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                tail = " | ".join(self.stderr_lines[-10:])
+                tail = redact(" | ".join(self.stderr_lines[-10:]))
                 raise RuntimeError(f"app-server exited {self.proc.returncode}: {tail}")
             remaining = max(0.0, deadline - time.monotonic())
             readable, _, _ = select.select([self.proc.stdout], [], [], min(0.5, remaining))
@@ -62,7 +87,7 @@ class AppServer:
             if message.get("id") == request_id:
                 if "error" in message:
                     raise RuntimeError(
-                        f"{method} failed: {json.dumps(message['error'], ensure_ascii=False)}"
+                        f"{method} failed: {redact(message['error'])}"
                     )
                 return message.get("result")
             if "id" in message and "method" in message:
@@ -92,17 +117,72 @@ def git(cwd: Path, *args: str) -> str:
     ).strip()
 
 
-def load_hashes(paths: list[Path], inline: list[str]) -> set[str]:
-    hashes = {value.strip() for value in inline if value.strip()}
+def load_manifest(paths: list[Path], inline: list[str]) -> set[tuple[str, str, str, str]]:
+    rows: list[str] = [value.strip() for value in inline if value.strip()]
     for path in paths:
         for line in path.read_text(encoding="utf-8").splitlines():
             value = line.split("#", 1)[0].strip()
             if value:
-                hashes.add(value)
-    invalid = sorted(value for value in hashes if not value.startswith("sha256:"))
-    if invalid:
-        raise RuntimeError(f"invalid reviewed hook hash entries: {invalid}")
-    return hashes
+                rows.append(value)
+    manifest: set[tuple[str, str, str, str]] = set()
+    for row in rows:
+        fields = tuple(row.split("\t"))
+        if (
+            len(fields) != 4
+            or fields[1] != "project"
+            or fields[2] != ".codex/hooks.json"
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", fields[3])
+        ):
+            raise RuntimeError("invalid reviewed hook manifest row")
+        manifest.add(fields)
+    if len(manifest) != len(rows):
+        raise RuntimeError("duplicate reviewed hook manifest row")
+    return manifest
+
+
+def validate_hook_entry(
+    result: object,
+    canonical_project: Path,
+    manifest: set[tuple[str, str, str, str]],
+) -> tuple[dict, list[dict]]:
+    if not isinstance(result, dict):
+        raise RuntimeError("hooks/list returned an invalid result")
+    entries = result.get("data", [])
+    if not isinstance(entries, list) or len(entries) != 1:
+        count = len(entries) if isinstance(entries, list) else "invalid"
+        raise RuntimeError(f"hooks/list returned {count} entries")
+    entry = entries[0]
+    if not isinstance(entry, dict):
+        raise RuntimeError("hooks/list returned an invalid entry")
+    if entry.get("errors") or entry.get("warnings"):
+        raise RuntimeError(
+            "hook discovery diagnostics: "
+            f"errors={redact(entry.get('errors'))} warnings={redact(entry.get('warnings'))}"
+        )
+    hooks = entry.get("hooks", [])
+    if not isinstance(hooks, list):
+        raise RuntimeError("hooks/list returned invalid hooks")
+    actual: set[tuple[str, str, str, str]] = set()
+    for hook in hooks:
+        if not isinstance(hook, dict) or hook.get("isManaged"):
+            raise RuntimeError("hooks/list crossed the exact reviewed hook manifest boundary")
+        source_path = Path(str(hook.get("sourcePath", ""))).resolve()
+        expected_source_path = (canonical_project / ".codex/hooks.json").resolve()
+        key_prefix = f"{source_path}:"
+        key = str(hook.get("key", ""))
+        if source_path != expected_source_path or not key.startswith(key_prefix):
+            raise RuntimeError("hooks/list crossed the exact reviewed hook manifest boundary")
+        actual.add(
+            (
+                key.removeprefix(key_prefix),
+                str(hook.get("source", "")),
+                ".codex/hooks.json",
+                str(hook.get("currentHash", "")),
+            )
+        )
+    if len(hooks) != len(manifest) or actual != manifest:
+        raise RuntimeError("hooks/list crossed the exact reviewed hook manifest boundary")
+    return entry, hooks
 
 
 def main() -> int:
@@ -129,9 +209,9 @@ def main() -> int:
 
     common_dir = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     canonical_project = common_dir.parent.resolve()
-    allowed_hashes = load_hashes(args.allow_hook_hash_file, args.allow_hook_hash)
-    if not allowed_hashes:
-        raise RuntimeError("reviewed hook hash allowlist is empty")
+    manifest = load_manifest(args.allow_hook_hash_file, args.allow_hook_hash)
+    if not manifest:
+        raise RuntimeError("reviewed hook manifest is empty")
 
     server = AppServer(os.environ.get("CODEX_BIN", "codex"))
     try:
@@ -157,47 +237,13 @@ def main() -> int:
             timeout=120,
         )
         first = server.call("hooks/list", {"cwds": [str(cwd)]})
-        entries = first.get("data", [])
-        if len(entries) != 1:
-            raise RuntimeError(f"hooks/list returned {len(entries)} entries")
-        entry = entries[0]
-        if entry.get("errors") or entry.get("warnings"):
-            raise RuntimeError(
-                f"hook discovery diagnostics: errors={entry.get('errors')} "
-                f"warnings={entry.get('warnings')}"
-            )
+        entry, first_hooks = validate_hook_entry(first, canonical_project, manifest)
 
         review = [
             hook
-            for hook in entry.get("hooks", [])
-            if not hook.get("isManaged")
-            and hook.get("trustStatus") in ("untrusted", "modified")
+            for hook in first_hooks
+            if hook.get("trustStatus") in ("untrusted", "modified")
         ]
-        invalid_sources = [
-            hook
-            for hook in review
-            if hook.get("source") != "project"
-            or not Path(hook.get("sourcePath", "")).resolve().is_relative_to(
-                canonical_project / ".codex"
-            )
-        ]
-        if invalid_sources:
-            raise RuntimeError("review-required hooks are outside the canonical project .codex layer")
-        unexpected = [
-            hook for hook in review if hook.get("currentHash") not in allowed_hashes
-        ]
-        if unexpected:
-            evidence = [
-                {
-                    "key": hook.get("key"),
-                    "hash": hook.get("currentHash"),
-                    "sourcePath": hook.get("sourcePath"),
-                }
-                for hook in unexpected
-            ]
-            raise RuntimeError(
-                "unapproved hook hashes: " + json.dumps(evidence, ensure_ascii=False)
-            )
 
         if review:
             trust_value = {
@@ -219,12 +265,9 @@ def main() -> int:
             )
 
         second = server.call("hooks/list", {"cwds": [str(cwd)]})
-        after = second["data"][0]
+        after, after_hooks = validate_hook_entry(second, canonical_project, manifest)
         remaining = [
-            hook
-            for hook in after.get("hooks", [])
-            if not hook.get("isManaged")
-            and hook.get("trustStatus") in ("untrusted", "modified")
+            hook for hook in after_hooks if hook.get("trustStatus") != "trusted"
         ]
         if remaining:
             raise RuntimeError("hook trust did not persist")
@@ -238,10 +281,10 @@ def main() -> int:
                     "head": head,
                     "worktree_clean": True,
                     "project_trust": "trusted",
-                    "hooks_discovered": len(after.get("hooks", [])),
+                    "hooks_discovered": len(after_hooks),
                     "hooks_trusted_this_run": len(review),
                     "hook_trust_statuses": sorted(
-                        {hook.get("trustStatus") for hook in after.get("hooks", [])}
+                        {hook.get("trustStatus") for hook in after_hooks}
                     ),
                     "ephemeral_thread": bool(
                         (thread or {}).get("thread", {}).get("ephemeral", True)
@@ -259,5 +302,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as error:
-        print(f"codex trust preflight failed: {error}", file=sys.stderr)
+        print(f"codex trust preflight failed: {redact(error)}", file=sys.stderr)
         raise SystemExit(1)

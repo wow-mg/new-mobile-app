@@ -11,8 +11,17 @@ EXPECTED_HEAD="${POD_ROLE_BOOTSTRAP_EXPECTED_HEAD:-}"
 IDENTITY_SCRIPT="${POD_ROLE_BOOTSTRAP_IDENTITY_SCRIPT:-${SKILL_DIR}/scripts/configure-git-identity.sh}"
 TRUST_SCRIPT="${POD_ROLE_BOOTSTRAP_TRUST_SCRIPT:-${SKILL_DIR}/scripts/codex-trust-preflight.py}"
 TRUSTED_HOOK_HASHES="${POD_ROLE_BOOTSTRAP_TRUSTED_HOOK_HASHES:-${SKILL_DIR}/references/trusted-hook-hashes.txt}"
+GH_BIN="${POD_ROLE_BOOTSTRAP_GH_BIN:-gh}"
+GITHUB_AUTH_NO_INJECTION_REMEDIATION="operator attaches the existing organization-managed GitHub credential to the new pod using the same mount/injection mechanism as existing pods, or a human runs gh auth login interactively in the new pod terminal"
+GITHUB_AUTH_INJECTED_REMEDIATION="operator verifies the organization-managed GitHub credential injection for this pod and reruns pod-role-bootstrap"
 
-redact() { sed -E 's/(token|key|secret|password)([=: ][^ ]+)/\1=***REDACTED***/Ig'; }
+redact() {
+  sed -E \
+    -e 's#([a-z][a-z0-9+.-]*://)[^/@[:space:]]+@#\1***REDACTED***@#Ig' \
+    -e 's/(Bearer[[:space:]]+)[^",[:space:]]+/\1***REDACTED***/Ig' \
+    -e 's/("(token|access_token|refresh_token|api_key|client_secret|key|secret|password|authorization)"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"***REDACTED***"/Ig' \
+    -e 's/(token|key|secret|password)([=: ][^ ,]+)/\1=***REDACTED***/Ig'
+}
 has_token_bearing_clone_url() {
   [[ "${REPO_CLONE_URL:-}" =~ ://[^/[:space:]]+@ ]] || [[ "${REPO_CLONE_URL:-}" =~ (token|password|secret|key)= ]]
 }
@@ -32,10 +41,11 @@ resolve_role() {
 
 write_status_report() {
   local status="$1" repo_acquisition="$2" managed_path="$3" preflight_status="$4" blocker="$5"
-  local preflight_json="${6:-}" trust_json="${7:-}" identity_json="${8:-}"
-  node - "$REPORT_PATH" "$role" "$REPO_PATH" "$CODEX_MANAGED_PATHS" "$EXPECTED_PNPM_VERSION" "$status" "$repo_acquisition" "$managed_path" "$preflight_status" "$blocker" "$preflight_json" "$trust_json" "$identity_json" <<'NODE'
+  local preflight_json="${6:-}" trust_json="${7:-}" identity_json="${8:-}" package_manager_status="${9:-not_started}"
+  local github_auth_status="${10:-}" github_auth_remediation="${11:-}"
+  node - "$REPORT_PATH" "$role" "$REPO_PATH" "$CODEX_MANAGED_PATHS" "$EXPECTED_PNPM_VERSION" "$status" "$repo_acquisition" "$managed_path" "$preflight_status" "$blocker" "$preflight_json" "$trust_json" "$identity_json" "$package_manager_status" "$github_auth_status" "$github_auth_remediation" <<'NODE'
 const fs = require('node:fs');
-const [reportPath, role, repoPath, managedPathsRegistry, expectedPnpmVersion, status, repoAcquisition, managedPath, preflightStatus, blocker, preflightJsonPath, trustJsonPath, identityJsonPath] = process.argv.slice(2);
+const [reportPath, role, repoPath, managedPathsRegistry, expectedPnpmVersion, status, repoAcquisition, managedPath, preflightStatus, blocker, preflightJsonPath, trustJsonPath, identityJsonPath, packageManagerStatus, githubAuthStatus, githubAuthRemediation] = process.argv.slice(2);
 const readJson = (path) => {
   if (!path || !fs.existsSync(path)) return null;
   try { return JSON.parse(fs.readFileSync(path, 'utf8')); }
@@ -47,9 +57,10 @@ const report = {
   managed_path: { registry: managedPathsRegistry, status: managedPath },
   git_identity: readJson(identityJsonPath),
   codex_startup_trust: readJson(trustJsonPath),
-  package_manager: { expected: `pnpm@${expectedPnpmVersion}`, status: 'checked by bootstrap and preflight' },
+  ...(githubAuthStatus ? { github_auth: { status: githubAuthStatus, remediation: githubAuthRemediation || null } } : {}),
+  package_manager: { expected: `pnpm@${expectedPnpmVersion}`, status: packageManagerStatus },
   preflight: { status: preflightStatus, blockers: blocker ? [blocker] : [], result: readJson(preflightJsonPath) },
-  status_only: { github_auth: 'checked by gh auth status when gh is available', codex_managed_path: managedPath },
+  status_only: { github_auth: githubAuthStatus || 'not_checked', codex_managed_path: managedPath },
 };
 fs.mkdirSync(require('node:path').dirname(reportPath), { recursive: true });
 fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
@@ -66,7 +77,7 @@ ensure_repo_checkout() {
     write_status_report "blocked" "missing REPO_CLONE_URL" "not_checked" "skipped" "repo path missing and REPO_CLONE_URL is not configured"
     echo "pod-role-bootstrap failed: repo path missing and REPO_CLONE_URL is not configured" >&2; exit 1
   fi
-  if command -v gh >/dev/null 2>&1; then gh auth status >/dev/null 2> >(redact >&2) || true; fi
+  if command -v gh >/dev/null 2>&1; then gh auth status >/dev/null 2>/dev/null || true; fi
   mkdir -p "$(dirname "${REPO_PATH}")"
   git clone "${REPO_CLONE_URL}" "${REPO_PATH}" 2> >(redact >&2)
   printf '%s\n' "cloned"
@@ -111,21 +122,34 @@ if ! python3 "${TRUST_SCRIPT}" "${trust_args[@]}" >"${trust_tmp}" 2> >(redact >&
   echo "pod-role-bootstrap failed: Codex repository/hook trust preflight failed; report=${REPORT_PATH}" >&2; exit 1
 fi
 
+github_auth_remediation="${GITHUB_AUTH_NO_INJECTION_REMEDIATION}"
+if [[ -v GH_TOKEN ]]; then
+  github_auth_remediation="${GITHUB_AUTH_INJECTED_REMEDIATION}"
+elif [[ -v GITHUB_TOKEN ]]; then
+  github_auth_remediation="${GITHUB_AUTH_INJECTED_REMEDIATION}"
+fi
+if ! command -v "${GH_BIN}" >/dev/null 2>&1 || ! "${GH_BIN}" auth status >/dev/null 2>/dev/null; then
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "github-auth-unavailable" "" "${trust_tmp}" "${identity_tmp}" "not_started" "blocked" "${github_auth_remediation}" || true
+  echo "pod-role-bootstrap failed: GitHub auth unavailable; ${github_auth_remediation}; report=${REPORT_PATH}" >&2
+  exit 1
+fi
+github_auth_status="ready"
+
 cd "${REPO_PATH}"
 corepack enable
 corepack prepare "pnpm@${EXPECTED_PNPM_VERSION}" --activate
 if [[ "${INSTALL_APPROVED}" != "true" ]]; then
-  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "pod-role-bootstrap install approval required" "" "${trust_tmp}" "${identity_tmp}"
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "pod-role-bootstrap install approval required" "" "${trust_tmp}" "${identity_tmp}" "activated" "${github_auth_status}"
   echo "pod-role-bootstrap blocked: pnpm install requires explicit approval; set POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true after approval; report=${REPORT_PATH}" >&2; exit 1
 fi
 pnpm install --frozen-lockfile
 
 preflight_tmp="$(mktemp)"
 if node scripts/codex-preflight.mjs --pod --json >"${preflight_tmp}" 2> >(redact >&2); then
-  write_status_report "ready" "${repo_acquisition}" "${managed_path}" "available" "" "${preflight_tmp}" "${trust_tmp}" "${identity_tmp}"
+  write_status_report "ready" "${repo_acquisition}" "${managed_path}" "available" "" "${preflight_tmp}" "${trust_tmp}" "${identity_tmp}" "install_completed" "${github_auth_status}"
 else
   status=$?
-  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "blocked" "codex-preflight --pod reported blockers" "${preflight_tmp}" "${trust_tmp}" "${identity_tmp}" || true
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "blocked" "codex-preflight --pod reported blockers" "${preflight_tmp}" "${trust_tmp}" "${identity_tmp}" "install_completed" "${github_auth_status}" || true
   echo "pod-role-bootstrap failed: codex-preflight --pod reported blockers; report=${REPORT_PATH}" >&2; exit "${status}"
 fi
 
