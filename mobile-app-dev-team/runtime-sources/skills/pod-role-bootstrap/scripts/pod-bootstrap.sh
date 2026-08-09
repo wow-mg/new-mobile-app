@@ -8,29 +8,34 @@ EXPECTED_PNPM_VERSION="${EXPECTED_PNPM_VERSION:-9.15.9}"
 CODEX_MANAGED_PATHS="${CODEX_MANAGED_PATHS:-/workspace/CODEX_MANAGED_PATHS.md}"
 INSTALL_APPROVED="${POD_ROLE_BOOTSTRAP_INSTALL_APPROVED:-false}"
 EXPECTED_HEAD="${POD_ROLE_BOOTSTRAP_EXPECTED_HEAD:-}"
+IDENTITY_SCRIPT="${POD_ROLE_BOOTSTRAP_IDENTITY_SCRIPT:-${SKILL_DIR}/scripts/configure-git-identity.sh}"
 TRUST_SCRIPT="${POD_ROLE_BOOTSTRAP_TRUST_SCRIPT:-${SKILL_DIR}/scripts/codex-trust-preflight.py}"
 TRUSTED_HOOK_HASHES="${POD_ROLE_BOOTSTRAP_TRUSTED_HOOK_HASHES:-${SKILL_DIR}/references/trusted-hook-hashes.txt}"
 
-redact() {
-  sed -E 's/(token|key|secret|password)([=: ][^ ]+)/\1=***REDACTED***/Ig'
-}
-
+redact() { sed -E 's/(token|key|secret|password)([=: ][^ ]+)/\1=***REDACTED***/Ig'; }
 has_token_bearing_clone_url() {
   [[ "${REPO_CLONE_URL:-}" =~ ://[^/[:space:]]+@ ]] || [[ "${REPO_CLONE_URL:-}" =~ (token|password|secret|key)= ]]
 }
 
 resolve_role() {
   if [[ -n "${WM_ROLE:-}" ]]; then printf '%s\n' "${WM_ROLE}"; return; fi
-  if [[ -r /workspace/IDENTITY ]]; then head -n 1 /workspace/IDENTITY | tr -d '\r'; return; fi
-  return 1
+  case "${AGENT_ID%%-*}" in
+    chiara) printf '%s\n' "Product/Planning" ;;
+    ana) printf '%s\n' "Design" ;;
+    anong) printf '%s\n' "Mobile App Dev" ;;
+    zara) printf '%s\n' "Mobile Architect" ;;
+    pierre) printf '%s\n' "Backend/API Integrator" ;;
+    chaeyeon) printf '%s\n' "QA/Release" ;;
+    *) return 1 ;;
+  esac
 }
 
 write_status_report() {
   local status="$1" repo_acquisition="$2" managed_path="$3" preflight_status="$4" blocker="$5"
-  local preflight_json="${6:-}" trust_json="${7:-}"
-  node - "$REPORT_PATH" "$role" "$REPO_PATH" "$CODEX_MANAGED_PATHS" "$EXPECTED_PNPM_VERSION" "$status" "$repo_acquisition" "$managed_path" "$preflight_status" "$blocker" "$preflight_json" "$trust_json" <<'NODE'
+  local preflight_json="${6:-}" trust_json="${7:-}" identity_json="${8:-}"
+  node - "$REPORT_PATH" "$role" "$REPO_PATH" "$CODEX_MANAGED_PATHS" "$EXPECTED_PNPM_VERSION" "$status" "$repo_acquisition" "$managed_path" "$preflight_status" "$blocker" "$preflight_json" "$trust_json" "$identity_json" <<'NODE'
 const fs = require('node:fs');
-const [reportPath, role, repoPath, managedPathsRegistry, expectedPnpmVersion, status, repoAcquisition, managedPath, preflightStatus, blocker, preflightJsonPath, trustJsonPath] = process.argv.slice(2);
+const [reportPath, role, repoPath, managedPathsRegistry, expectedPnpmVersion, status, repoAcquisition, managedPath, preflightStatus, blocker, preflightJsonPath, trustJsonPath, identityJsonPath] = process.argv.slice(2);
 const readJson = (path) => {
   if (!path || !fs.existsSync(path)) return null;
   try { return JSON.parse(fs.readFileSync(path, 'utf8')); }
@@ -40,6 +45,7 @@ const report = {
   schema: 'pod-role-bootstrap/v2', status, role, repo_path: repoPath,
   repo_acquisition: repoAcquisition,
   managed_path: { registry: managedPathsRegistry, status: managedPath },
+  git_identity: readJson(identityJsonPath),
   codex_startup_trust: readJson(trustJsonPath),
   package_manager: { expected: `pnpm@${expectedPnpmVersion}`, status: 'checked by bootstrap and preflight' },
   preflight: { status: preflightStatus, blockers: blocker ? [blocker] : [], result: readJson(preflightJsonPath) },
@@ -77,9 +83,7 @@ check_managed_path() {
   common_dir="$(git -C "${REPO_PATH}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   if [[ -n "${common_dir}" ]]; then
     canonical_root="$(dirname "${common_dir}")/"
-    if grep -Fx -- "- ${canonical_root}" "${CODEX_MANAGED_PATHS}" >/dev/null 2>&1; then
-      printf '%s\n' "present_via_git_common_root"; return
-    fi
+    if grep -Fx -- "- ${canonical_root}" "${CODEX_MANAGED_PATHS}" >/dev/null 2>&1; then printf '%s\n' "present_via_git_common_root"; return; fi
   fi
   write_status_report "blocked" "${repo_acquisition}" "missing managed path entry" "skipped" "missing managed path entry for ${REPO_PATH} or its Git common root"
   echo "pod-role-bootstrap failed: missing managed path entry in ${CODEX_MANAGED_PATHS}" >&2; exit 1
@@ -92,12 +96,18 @@ mkdir -p "$(dirname "${REPORT_PATH}")"
 repo_acquisition="$(ensure_repo_checkout)"
 managed_path="$(check_managed_path)"
 
+identity_tmp="$(mktemp)"
 trust_tmp="$(mktemp)"
-trap 'rm -f "${trust_tmp:-}" "${preflight_tmp:-}"' EXIT
+trap 'rm -f "${identity_tmp:-}" "${trust_tmp:-}" "${preflight_tmp:-}"' EXIT
+if ! REPO_PATH="${REPO_PATH}" WM_ROLE="${role}" bash "${IDENTITY_SCRIPT}" >"${identity_tmp}" 2> >(redact >&2); then
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "deterministic git identity preflight failed" "" "" "${identity_tmp}" || true
+  echo "pod-role-bootstrap failed: deterministic Git identity preflight failed; report=${REPORT_PATH}" >&2; exit 1
+fi
+
 trust_args=(--cwd "${REPO_PATH}" --allow-hook-hash-file "${TRUSTED_HOOK_HASHES}")
 if [[ -n "${EXPECTED_HEAD}" ]]; then trust_args+=(--expected-head "${EXPECTED_HEAD}"); fi
 if ! python3 "${TRUST_SCRIPT}" "${trust_args[@]}" >"${trust_tmp}" 2> >(redact >&2); then
-  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "codex startup trust preflight failed" "" "${trust_tmp}" || true
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "codex startup trust preflight failed" "" "${trust_tmp}" "${identity_tmp}" || true
   echo "pod-role-bootstrap failed: Codex repository/hook trust preflight failed; report=${REPORT_PATH}" >&2; exit 1
 fi
 
@@ -105,17 +115,17 @@ cd "${REPO_PATH}"
 corepack enable
 corepack prepare "pnpm@${EXPECTED_PNPM_VERSION}" --activate
 if [[ "${INSTALL_APPROVED}" != "true" ]]; then
-  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "pod-role-bootstrap install approval required" "" "${trust_tmp}"
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "skipped" "pod-role-bootstrap install approval required" "" "${trust_tmp}" "${identity_tmp}"
   echo "pod-role-bootstrap blocked: pnpm install requires explicit approval; set POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true after approval; report=${REPORT_PATH}" >&2; exit 1
 fi
 pnpm install --frozen-lockfile
 
 preflight_tmp="$(mktemp)"
 if node scripts/codex-preflight.mjs --pod --json >"${preflight_tmp}" 2> >(redact >&2); then
-  write_status_report "ready" "${repo_acquisition}" "${managed_path}" "available" "" "${preflight_tmp}" "${trust_tmp}"
+  write_status_report "ready" "${repo_acquisition}" "${managed_path}" "available" "" "${preflight_tmp}" "${trust_tmp}" "${identity_tmp}"
 else
   status=$?
-  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "blocked" "codex-preflight --pod reported blockers" "${preflight_tmp}" "${trust_tmp}" || true
+  write_status_report "blocked" "${repo_acquisition}" "${managed_path}" "blocked" "codex-preflight --pod reported blockers" "${preflight_tmp}" "${trust_tmp}" "${identity_tmp}" || true
   echo "pod-role-bootstrap failed: codex-preflight --pod reported blockers; report=${REPORT_PATH}" >&2; exit "${status}"
 fi
 

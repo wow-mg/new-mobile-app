@@ -1,7 +1,6 @@
 # Pod Role Bootstrap Report Template
 
-Use this shape for `/workspace/state/pod-role-bootstrap-report.json` or a
-human-readable redacted summary.
+Use this redacted shape for `/workspace/state/pod-role-bootstrap-report.json`.
 
 ```json
 {
@@ -13,6 +12,14 @@ human-readable redacted summary.
   "managed_path": {
     "registry": "/workspace/CODEX_MANAGED_PATHS.md",
     "status": "present | present_via_git_common_root | missing registry | missing managed path entry"
+  },
+  "git_identity": {
+    "status": "configured",
+    "scope": "global_and_repository_effective",
+    "agent": "<known agent display name>",
+    "role": "<approved role label>",
+    "email_policy": "agent-name-lowercase@wow-mg.com",
+    "human_approval": "standing_room_986_2026-08-09_13:06_KST"
   },
   "codex_startup_trust": {
     "status": "ready",
