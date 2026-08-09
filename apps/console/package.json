@@ -1,0 +1,53 @@
+{
+  "name": "console",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "android": "expo run:android",
+    "doctor": "expo-doctor",
+    "e2e:web": "playwright test",
+    "ios": "expo run:ios",
+    "start": "expo start",
+    "web": "expo start --web",
+    "test": "jest",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "~56.0.16",
+    "@template/contracts": "workspace:*",
+    "expo": "~56.0.15",
+    "expo-dev-client": "~56.0.22",
+    "expo-linking": "~56.0.15",
+    "expo-router": "~56.2.14",
+    "nativewind": "5.0.0-preview.4",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native": "0.85.3",
+    "react-native-css": "^3.0.7",
+    "react-native-reanimated": "4.3.1",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-web": "^0.21.2",
+    "react-native-worklets": "0.8.3",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^13.0.0",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.19.20",
+    "@types/react": "~19.2.17",
+    "expo-doctor": "^1.19.9",
+    "jest": "^29.7.0",
+    "jest-expo": "~56.0.5",
+    "typescript": "^6.0.3"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "setupFiles": ["<rootDir>/jest.setup.ts"],
+    "setupFilesAfterEnv": ["<rootDir>/jest.after-env.js"],
+    "moduleNameMapper": {
+      "^@template/contracts$": "<rootDir>/../../packages/contracts/src/index.ts",
+      "^\\./pool-ko\\.js$": "<rootDir>/../../packages/contracts/src/pool-ko.ts",
+      "^(\\.{1,2}/.*)\\.js$": "$1"
+    }
+  }
+}
