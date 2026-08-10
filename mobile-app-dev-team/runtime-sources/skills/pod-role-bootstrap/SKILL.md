@@ -95,6 +95,7 @@ Current role labels are:
 - Chiara: `Product Planning`
 - Ana: `Design`
 - Anong: `Mobile App Dev`
+- Mobile App Dev #2: `Mobile App Dev`
 - Zara: `Mobile Architecture`
 - Pierre: `Backend`
 - Chaeyeon: `QA Release`

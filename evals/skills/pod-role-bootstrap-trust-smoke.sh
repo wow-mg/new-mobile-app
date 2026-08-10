@@ -33,6 +33,21 @@ assert_contains "${SKILL_ROOT}/SKILL.md" "agent must report the exact dependency
 assert_contains "${SKILL_ROOT}/SKILL.md" "for explicit approval"
 assert_not_contains "${BOOTSTRAP_SCRIPT}" 'gh auth status >/dev/null 2> >(redact >&2)'
 
+# The second Mobile App Dev pod has a distinct deterministic identity and role.
+assert_contains "${SKILL_ROOT}/SKILL.md" '- Mobile App Dev #2: `Mobile App Dev`'
+assert_contains "${BOOTSTRAP_SCRIPT}" 'mobile2) printf '\''%s\n'\'' "Mobile App Dev" ;;'
+GIT_CONFIG_GLOBAL="${tmpdir}/mobile2.gitconfig" AGENT_ID=mobile2-pod WM_ROLE='Mobile App Dev' REPO_PATH="${repo}" bash "${IDENTITY_SCRIPT}" >"${tmpdir}/mobile2.out" 2>"${tmpdir}/mobile2.err"
+node - "${tmpdir}/mobile2.out" <<'NODE'
+const fs = require('node:fs');
+const identity = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+if (identity.agent !== 'Mobile App Dev #2') throw new Error(`unexpected mobile2 agent ${identity.agent}`);
+if (identity.role !== 'Mobile App Dev') throw new Error(`unexpected mobile2 role ${identity.role}`);
+NODE
+[[ "$(GIT_CONFIG_GLOBAL="${tmpdir}/mobile2.gitconfig" git config --global --get user.name)" == 'Mobile App Dev #2 (WowMG Mobile App Dev Agent)' ]] || fail "mobile2 global user.name mismatch"
+[[ "$(GIT_CONFIG_GLOBAL="${tmpdir}/mobile2.gitconfig" git config --global --get user.email)" == 'mobile2@wow-mg.com' ]] || fail "mobile2 global user.email mismatch"
+[[ "$(git -C "${repo}" config --get user.name)" == 'Mobile App Dev #2 (WowMG Mobile App Dev Agent)' ]] || fail "mobile2 repository user.name mismatch"
+[[ "$(git -C "${repo}" config --get user.email)" == 'mobile2@wow-mg.com' ]] || fail "mobile2 repository user.email mismatch"
+
 # Identity must fail closed for unknown agents and known-agent/role mismatches.
 if GIT_CONFIG_GLOBAL="${tmpdir}/unknown.gitconfig" AGENT_ID=unknown-pod WM_ROLE=Design REPO_PATH="${repo}" bash "${IDENTITY_SCRIPT}" >"${tmpdir}/unknown.out" 2>"${tmpdir}/unknown.err"; then
   fail "unknown agent was accepted"
@@ -107,13 +122,26 @@ cat >"${tmpdir}/identity-ok.sh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' '{"status":"configured"}'
 SH
+cat >"${tmpdir}/identity-mobile2-role.sh" <<'SH'
+#!/usr/bin/env bash
+[[ "${WM_ROLE:-}" == 'Mobile App Dev' ]] || exit 9
+printf '%s\n' '{"status":"configured"}'
+SH
 cat >"${tmpdir}/trust-fail.py" <<'PY'
 import sys
 sys.stderr.write('failure {"token":"fixture-json-value","access_token":"fixture-access-value","refresh_token":"fixture-refresh-value","api_key":"fixture-api-key-value","client_secret":"fixture-client-secret-value"} Authorization: Bearer fixture-bearer-value https://fixture-user:fixture-pass@example.invalid/path\n')
 raise SystemExit(1)
 PY
-chmod +x "${tmpdir}/identity-ok.sh"
+chmod +x "${tmpdir}/identity-ok.sh" "${tmpdir}/identity-mobile2-role.sh"
 printf '%s\n' "- ${repo}/" >"${tmpdir}/managed-paths.md"
+if env -u WM_ROLE AGENT_ID=mobile2-pod REPO_PATH="${repo}" REPORT_PATH="${tmpdir}/mobile2-role-report.json" CODEX_MANAGED_PATHS="${tmpdir}/managed-paths.md" POD_ROLE_BOOTSTRAP_IDENTITY_SCRIPT="${tmpdir}/identity-mobile2-role.sh" POD_ROLE_BOOTSTRAP_TRUST_SCRIPT="${tmpdir}/trust-fail.py" POD_ROLE_BOOTSTRAP_TRUSTED_HOOK_HASHES="${MANIFEST}" bash "${BOOTSTRAP_SCRIPT}" >"${tmpdir}/mobile2-role.out" 2>"${tmpdir}/mobile2-role.err"; then
+  fail "mobile2 role-resolution fixture unexpectedly passed trust preflight"
+fi
+node - "${tmpdir}/mobile2-role-report.json" <<'NODE'
+const fs = require('node:fs');
+const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+if (report.role !== 'Mobile App Dev') throw new Error(`unexpected mobile2 resolved role ${report.role}`);
+NODE
 if AGENT_ID=chiara-pod WM_ROLE='Product/Planning' REPO_PATH="${repo}" REPORT_PATH="${tmpdir}/report.json" CODEX_MANAGED_PATHS="${tmpdir}/managed-paths.md" POD_ROLE_BOOTSTRAP_IDENTITY_SCRIPT="${tmpdir}/identity-ok.sh" POD_ROLE_BOOTSTRAP_TRUST_SCRIPT="${tmpdir}/trust-fail.py" POD_ROLE_BOOTSTRAP_TRUSTED_HOOK_HASHES="${MANIFEST}" bash "${BOOTSTRAP_SCRIPT}" >"${tmpdir}/bootstrap.out" 2>"${tmpdir}/bootstrap.err"; then
   fail "failing trust preflight unexpectedly passed"
 fi
