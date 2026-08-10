@@ -59,17 +59,19 @@ describe('Lane A2 admin console shell', () => {
       ['payment-refund', <PaymentRefundScreen key="payment" />],
     ] as const;
 
-    for (const [screenId, component] of routeComponents) {
-      cleanup();
-      render(component);
+    render(<>{routeComponents.map(([, component]) => component)}</>);
+
+    for (const [screenId] of routeComponents) {
       expect(screen.getByTestId(`console-screen-${screenId}`)).toBeTruthy();
     }
   });
 
   it('covers default, loading, empty, error, and permission-denied states', () => {
-    for (const state of ['default', 'loading', 'empty', 'error', 'permission-denied'] as const) {
-      cleanup();
-      render(<ConsoleShell state={state} />);
+    const states = ['default', 'loading', 'empty', 'error', 'permission-denied'] as const;
+
+    render(<>{states.map((state) => <ConsoleShell key={state} state={state} />)}</>);
+
+    for (const state of states) {
       expect(screen.getByTestId(`console-state-${state}`)).toBeTruthy();
     }
   });
