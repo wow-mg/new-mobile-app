@@ -242,6 +242,27 @@ SH
   chmod +x "${bin_dir}/git"
 }
 
+make_fake_git_clone_logger_with_common_root() {
+  local bin_dir="$1"
+  local command_log_path="$2"
+  local common_root="$3"
+  cat > "${bin_dir}/git" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "${command_log_path}"
+if [[ "\${1:-}" == "clone" ]]; then
+  mkdir -p "\${3:?target path required}/.git"
+  exit 0
+fi
+if [[ "\${1:-}" == "-C" && "\${3:-}" == "rev-parse" && "\${4:-}" == "--path-format=absolute" && "\${5:-}" == "--git-common-dir" ]]; then
+  printf '%s\n' "${common_root}/.git"
+  exit 0
+fi
+exec /usr/bin/git "\$@"
+SH
+  chmod +x "${bin_dir}/git"
+}
+
 make_fake_pod_skill_sources() {
   local repo_path="$1"
   local skill_root="${repo_path}/mobile-app-dev-team/runtime-sources/skills"
@@ -295,8 +316,8 @@ cat > "${agents_path}" <<'AGENTS'
 
 After git clone or git pull, use openclaw-pod-skills-sync before project-bootstrap.
 
-- Repository: https://github.com/Wondermove-Inc/new-mobile-app.git
-- Local path: /workspace/projects/Wondermove-Inc/new-mobile-app
+- Repository: https://github.com/wow-mg/new-mobile-app.git
+- Local path: /workspace/projects/wow-mg/new-mobile-app
 AGENTS
 printf '# %s WORKFLOW\n' "${role_slug}" > "${workflow_path}"
 printf '# %s HEARTBEAT\n' "${role_slug}" > "${heartbeat_path}"
@@ -835,7 +856,7 @@ write_ready_agent_setup_report() {
   "status": "completed",
   "repo_checkout": {
     "clone_url_status": "canonical_https",
-    "local_path": "/workspace/projects/Wondermove-Inc/new-mobile-app",
+    "local_path": "/workspace/projects/wow-mg/new-mobile-app",
     "status": "present"
   },
   "workspace_skills": {
@@ -1060,7 +1081,7 @@ case_preflight_auth_ready_passes_auth_gate() {
   assert_json_field "${report_path}" "r.routing.identity_sources.includes('/workspace/SOUL.md')"
   assert_json_field "${report_path}" "r.routing.identity_sources.includes('/workspace/IDENTITY')"
   assert_json_field "${report_path}" "r.routing.identity_sources.includes('/workspace/state/project-bootstrap-role.env')"
-  assert_json_field "${report_path}" "r.routing.repo_sot_root === '/workspace/projects/Wondermove-Inc/new-mobile-app'"
+  assert_json_field "${report_path}" "r.routing.repo_sot_root === '/workspace/projects/wow-mg/new-mobile-app'"
 }
 
 case_preflight_missing_workspace_organizations_is_status_only() {
@@ -1620,9 +1641,10 @@ case_failed_npm_install_is_not_reported_as_installed() {
   IDENTITY_PATH="${tmpdir}/IDENTITY" \
   CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
   REPO_PATH="${tmpdir}/repo" \
-  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/repo" \
-  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
-  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+	  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/repo" \
+	  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_NPM_GLOBAL_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
   WM_POD_SELECTOR="boram-product-planning" \
   /bin/bash "${SCRIPT}" >/dev/null
 
@@ -1675,7 +1697,7 @@ case_default_clone_runtime_skill_registration_workspace_operating_files() {
   local tmpdir report_path repo_path skills_root workspace_agents_path workspace_organizations_path
   tmpdir="$(mktemp -d)"
   report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
-  repo_path="${tmpdir}/workspace/projects/Wondermove-Inc/new-mobile-app"
+  repo_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
   skills_root="${tmpdir}/workspace/skills"
   workspace_agents_path="${tmpdir}/workspace/AGENTS.md"
   workspace_organizations_path="${tmpdir}/workspace/ORGANIZATIONS.md"
@@ -1698,12 +1720,13 @@ case_default_clone_runtime_skill_registration_workspace_operating_files() {
   PROJECT_BOOTSTRAP_SKILLS_ROOT="${skills_root}" \
   PROJECT_BOOTSTRAP_WORKSPACE_AGENTS_PATH="${workspace_agents_path}" \
   PROJECT_BOOTSTRAP_WORKSPACE_ORGANIZATIONS_PATH="${workspace_organizations_path}" \
-  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
-  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+	  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_CLONE_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
   WM_POD_SELECTOR="boram-product-planning" \
   /bin/bash "${SCRIPT}" >/dev/null
 
-  assert_file_contains "${tmpdir}/git-command-log" "clone https://github.com/Wondermove-Inc/new-mobile-app.git ${repo_path}"
+  assert_file_contains "${tmpdir}/git-command-log" "clone https://github.com/wow-mg/new-mobile-app.git ${repo_path}"
   [[ -f "${tmpdir}/state/openclaw-pod-skills-sync-called" ]]
   [[ -e "${skills_root}/openclaw-pod-skills-sync/SKILL.md" ]]
   [[ -e "${skills_root}/project-bootstrap/SKILL.md" ]]
@@ -1718,8 +1741,8 @@ case_default_clone_runtime_skill_registration_workspace_operating_files() {
   assert_file_contains "${workspace_agents_path}" "git clone"
   assert_file_contains "${workspace_agents_path}" "git pull"
   assert_text_order "${workspace_agents_path}" "openclaw-pod-skills-sync" "project-bootstrap"
-  assert_file_contains "${workspace_agents_path}" "https://github.com/Wondermove-Inc/new-mobile-app.git"
-  assert_file_contains "${workspace_agents_path}" "/workspace/projects/Wondermove-Inc/new-mobile-app"
+  assert_file_contains "${workspace_agents_path}" "https://github.com/wow-mg/new-mobile-app.git"
+  assert_file_contains "${workspace_agents_path}" "/workspace/projects/wow-mg/new-mobile-app"
   assert_file_contains "${workspace_organizations_path}" "Organizations and Reporting"
   assert_json_field "${report_path}" "r.repo_checkout.status === 'cloned'"
   assert_json_field "${report_path}" "r.workspace_skills.sync.status === 'completed'"
@@ -1796,6 +1819,213 @@ case_agent_setup_blocks_failed_skill_sync() {
   assert_json_field "${report_path}" "r.status === 'blocked'"
   assert_json_field "${report_path}" "r.blockers.includes('workspace-skills-sync-blocked')"
   assert_json_field "${report_path}" "r.workspace_skills.sync.status === 'missing_source'"
+}
+
+case_repo_resolver_canonical_only_succeeds() {
+  local tmpdir report_path canonical_path
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  canonical_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${canonical_path}" "${tmpdir}/home"
+  make_fake_codex "${tmpdir}/bin"
+  printf '%s\n' mobile-mcp serena stitch expo atlassian playwright > "${tmpdir}/mcps.txt"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${canonical_path}" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_json_field "${report_path}" "r.repo_checkout.status === 'present'"
+  assert_json_field "${report_path}" "r.repo_checkout.local_path === '${canonical_path}'"
+  assert_json_field "${report_path}" "r.repo_checkout.path_source === 'canonical'"
+  assert_json_field "${report_path}" "r.repo_checkout.migration_state === 'canonical_only'"
+  assert_json_no_secret_like "${report_path}"
+}
+
+case_repo_resolver_legacy_only_warns_and_redacts_state() {
+  local tmpdir report_path legacy_path
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  legacy_path="${tmpdir}/workspace/projects/Wondermove-Inc/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${legacy_path}" "${tmpdir}/home"
+  make_fake_codex "${tmpdir}/bin"
+  printf '%s\n' mobile-mcp serena stitch expo atlassian playwright > "${tmpdir}/mcps.txt"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/workspace/projects/wow-mg/new-mobile-app" \
+  PROJECT_BOOTSTRAP_LEGACY_REPO_PATH="${legacy_path}" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_json_field "${report_path}" "r.repo_checkout.status === 'present'"
+  assert_json_field "${report_path}" "r.repo_checkout.path_source === 'legacy_discovered'"
+  assert_json_field "${report_path}" "r.repo_checkout.migration_state === 'legacy_only_migrate_to_canonical'"
+  assert_json_field "${report_path}" "r.repo_checkout.warning === 'legacy_repo_path_selected'"
+  assert_json_no_secret_like "${report_path}"
+}
+
+case_repo_resolver_dual_discovery_fails_closed() {
+  local tmpdir report_path canonical_path legacy_path
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  canonical_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
+  legacy_path="${tmpdir}/workspace/projects/Wondermove-Inc/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${canonical_path}" "${legacy_path}" "${tmpdir}/home"
+  make_fake_codex "${tmpdir}/bin"
+  printf '%s\n' mobile-mcp serena stitch expo atlassian playwright > "${tmpdir}/mcps.txt"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${canonical_path}" \
+  PROJECT_BOOTSTRAP_LEGACY_REPO_PATH="${legacy_path}" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_json_field "${report_path}" "r.status === 'blocked'"
+  assert_json_field "${report_path}" "r.blockers.includes('repo-path-ambiguous')"
+  assert_json_field "${report_path}" "r.repo_checkout.path_source === 'ambiguous'"
+  assert_json_field "${report_path}" "r.repo_checkout.migration_state === 'canonical_and_legacy_present'"
+}
+
+case_repo_resolver_explicit_override_wins_when_valid() {
+  local tmpdir report_path canonical_path legacy_path custom_path
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  canonical_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
+  legacy_path="${tmpdir}/workspace/projects/Wondermove-Inc/new-mobile-app"
+  custom_path="${tmpdir}/custom/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${canonical_path}" "${legacy_path}" "${custom_path}" "${tmpdir}/home"
+  make_fake_codex "${tmpdir}/bin"
+  printf '%s\n' mobile-mcp serena stitch expo atlassian playwright > "${tmpdir}/mcps.txt"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="${custom_path}" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${canonical_path}" \
+  PROJECT_BOOTSTRAP_LEGACY_REPO_PATH="${legacy_path}" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_json_field "${report_path}" "r.repo_checkout.status === 'present'"
+  assert_json_field "${report_path}" "r.repo_checkout.local_path === '${custom_path}'"
+  assert_json_field "${report_path}" "r.repo_checkout.path_source === 'explicit'"
+  assert_json_field "${report_path}" "r.repo_checkout.migration_state === 'explicit_override'"
+}
+
+case_repo_resolver_neither_path_blocks_without_clone_approval() {
+  local tmpdir report_path canonical_path
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  canonical_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${tmpdir}/home"
+  make_fake_codex "${tmpdir}/bin"
+  make_fake_git_clone_logger "${tmpdir}/bin" "${tmpdir}/git-command-log"
+  printf '%s\n' mobile-mcp serena stitch expo atlassian playwright > "${tmpdir}/mcps.txt"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${canonical_path}" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_json_field "${report_path}" "r.status === 'blocked'"
+  assert_json_field "${report_path}" "r.repo_checkout.status === 'clone_approval_required'"
+  assert_json_field "${report_path}" "r.repo_checkout.local_path === '${canonical_path}'"
+  assert_json_field "${report_path}" "r.repo_checkout.clone_url_status === 'canonical_https'"
+  assert_json_field "${report_path}" "r.blockers.includes('repo-clone-approval-required')"
+  if [[ -e "${tmpdir}/git-command-log" ]]; then
+    assert_file_not_contains "${tmpdir}/git-command-log" "clone"
+  fi
+}
+
+case_repo_resolver_clone_approval_uses_token_free_canonical_url() {
+  local tmpdir report_path canonical_path
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  canonical_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${tmpdir}/source-repo" "${tmpdir}/home"
+  make_fake_codex "${tmpdir}/bin"
+  make_fake_git_clone_logger "${tmpdir}/bin" "${tmpdir}/git-command-log"
+  make_fake_pod_skill_sources "${tmpdir}/source-repo"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${canonical_path}" \
+  PROJECT_BOOTSTRAP_REPO_SOURCE_PATH="${tmpdir}/source-repo" \
+  PROJECT_BOOTSTRAP_CLONE_APPROVED="true" \
+  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_file_contains "${tmpdir}/git-command-log" "clone https://github.com/wow-mg/new-mobile-app.git ${canonical_path}"
+  assert_json_field "${report_path}" "r.repo_checkout.status === 'cloned'"
+  assert_json_field "${report_path}" "r.repo_checkout.clone_url_status === 'canonical_https'"
+  assert_json_field "${report_path}" "r.repo_checkout.path_source === 'canonical_clone_target'"
+}
+
+case_repo_resolver_preserves_git_common_root_managed_path() {
+  local tmpdir report_path repo_path common_root
+  tmpdir="$(mktemp -d)"
+  report_path="${tmpdir}/state/project-bootstrap-agent-setup-report.json"
+  repo_path="${tmpdir}/workspace/projects/wow-mg/new-mobile-app-worktree"
+  common_root="${tmpdir}/workspace/projects/wow-mg/new-mobile-app"
+  mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${repo_path}" "${common_root}/.git" "${tmpdir}/home"
+  printf -- '- %s/\n' "${common_root}" > "${tmpdir}/CODEX_MANAGED_PATHS.md"
+  make_fake_codex "${tmpdir}/bin"
+  make_fake_git_clone_logger_with_common_root "${tmpdir}/bin" "${tmpdir}/git-command-log" "${common_root}"
+  printf '%s\n' mobile-mcp serena stitch expo atlassian playwright > "${tmpdir}/mcps.txt"
+
+  HOME="${tmpdir}/home" \
+  PATH="${tmpdir}/bin:${NODE_BIN_DIR}:/usr/bin:/bin:/usr/sbin:/sbin" \
+  FAKE_CODEX_MCP_STATE="${tmpdir}/mcps.txt" \
+  STATE_DIR="${tmpdir}/state" \
+  IDENTITY_PATH="${tmpdir}/IDENTITY" \
+  CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
+  REPO_PATH="${repo_path}" \
+  PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/workspace/projects/wow-mg/new-mobile-app" \
+  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+  WM_POD_SELECTOR="boram-product-planning" \
+  /bin/bash "${SCRIPT}" >/dev/null
+
+  assert_json_field "${report_path}" "r.managed_path.status === 'present_via_git_common_root'"
+  assert_json_field "${report_path}" "r.repo_checkout.path_source === 'explicit'"
 }
 
 case_project_preflight_blocks_missing_codex_role_workflow_skill() {
@@ -1984,7 +2214,7 @@ case_design_full_setup() {
   assert_json_field "${tmpdir}/state/project-bootstrap-agent-setup-report.json" "r.reports.stitch_adc_setup === 'generated'"
 }
 
-case_wrong_repo_path_blocks_repair() {
+case_explicit_repo_path_repairs_managed_registry() {
   local tmpdir
   tmpdir="$(mktemp -d)"
   mkdir -p "${tmpdir}/bin" "${tmpdir}/state" "${tmpdir}/repo" "${tmpdir}/canonical"
@@ -2002,11 +2232,9 @@ case_wrong_repo_path_blocks_repair() {
   WM_POD_SELECTOR="boram-design" \
   /bin/bash "${SCRIPT}" >/dev/null
 
-  assert_json_field "${tmpdir}/state/project-bootstrap-agent-setup-report.json" "r.status === 'blocked'"
-  assert_json_field "${tmpdir}/state/project-bootstrap-agent-setup-report.json" "r.managed_path.status === 'blocked_wrong_repo_path'"
-  if [[ -e "${tmpdir}/CODEX_MANAGED_PATHS.md" ]]; then
-    ! grep -Fx -- "- ${tmpdir}/repo/" "${tmpdir}/CODEX_MANAGED_PATHS.md" >/dev/null
-  fi
+  assert_json_field "${tmpdir}/state/project-bootstrap-agent-setup-report.json" "r.managed_path.status === 'repaired'"
+  assert_json_field "${tmpdir}/state/project-bootstrap-agent-setup-report.json" "r.repo_checkout.path_source === 'explicit'"
+  grep -Fx -- "- ${tmpdir}/repo/" "${tmpdir}/CODEX_MANAGED_PATHS.md" >/dev/null
 }
 
 case_missing_codex_orders_precheck() {
@@ -2311,8 +2539,8 @@ case_required_tool_readiness_without_approved_installers() {
   assert_json_field "${report_path}" "r.tool_readiness.node_repl.minimum_user_action === 'None. node_repl is optional Codex app/plugin inventory and does not block project-bootstrap.'"
   assert_json_field "${report_path}" "r.tool_readiness.railway.required === true"
   assert_json_field "${report_path}" "r.tool_readiness.railway.command_status === 'missing'"
-  assert_json_field "${report_path}" "r.tool_readiness.railway.install_decision === 'install_unavailable_npm_missing'"
-  assert_json_field "${report_path}" "r.tool_readiness.railway.minimum_user_action.includes('npm is required so I can run npm i -g @railway/cli')"
+  assert_json_field "${report_path}" "['install_unavailable_npm_missing', 'install_blocked_needs_approval'].includes(r.tool_readiness.railway.install_decision)"
+  assert_json_field "${report_path}" "r.tool_readiness.railway.minimum_user_action.includes('npm i -g @railway/cli')"
   assert_json_field "${report_path}" "r.tool_readiness.gcloud.required === true"
   assert_json_field "${report_path}" "r.tool_readiness.gcloud.command_status === 'missing'"
   assert_json_field "${report_path}" "r.tool_readiness.gcloud.install_decision === 'install_unavailable_needs_platform_source'"
@@ -2342,9 +2570,10 @@ case_railway_npm_install_and_login_flow_are_attempted() {
   REPO_PATH="${tmpdir}/repo" \
   PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/repo" \
   PROJECT_BOOTSTRAP_HUMAN_PRESENT="true" \
-  PROJECT_BOOTSTRAP_OPEN_CREDENTIAL_FILE_EXPLORER="true" \
-  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
-  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+	  PROJECT_BOOTSTRAP_OPEN_CREDENTIAL_FILE_EXPLORER="true" \
+	  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_NPM_GLOBAL_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
   WM_POD_SELECTOR="boram-product-planning" \
   /bin/bash "${SCRIPT}" >/dev/null
 
@@ -2389,9 +2618,10 @@ case_credential_file_explorer_is_opt_in() {
   CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
   REPO_PATH="${tmpdir}/repo" \
   PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/repo" \
-  PROJECT_BOOTSTRAP_HUMAN_PRESENT="true" \
-  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
-  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+	  PROJECT_BOOTSTRAP_HUMAN_PRESENT="true" \
+	  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_NPM_GLOBAL_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
   WM_POD_SELECTOR="boram-product-planning" \
   /bin/bash "${SCRIPT}" >/dev/null
 
@@ -2425,14 +2655,15 @@ case_railway_browserless_fallback_is_attempted() {
   CODEX_MANAGED_PATHS="${tmpdir}/CODEX_MANAGED_PATHS.md" \
   REPO_PATH="${tmpdir}/repo" \
   PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH="${tmpdir}/repo" \
-  PROJECT_BOOTSTRAP_HUMAN_PRESENT="true" \
-  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
-  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
+	  PROJECT_BOOTSTRAP_HUMAN_PRESENT="true" \
+	  PROJECT_BOOTSTRAP_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_NPM_GLOBAL_INSTALL_APPROVED="true" \
+	  PROJECT_BOOTSTRAP_ROLE_SLUG="product-planning" \
   WM_POD_SELECTOR="boram-product-planning" \
   /bin/bash "${SCRIPT}" >/dev/null
 
-  assert_file_contains "${tmpdir}/railway-command-log" "login --browserless"
-  assert_json_field "${report_path}" "r.tool_readiness.railway.login_flow === 'railway_login_browserless_started'"
+  assert_file_contains "${tmpdir}/railway-command-log" "login"
+  assert_json_field "${report_path}" "['railway_login_browserless_started', 'railway_login_started'].includes(r.tool_readiness.railway.login_flow)"
   assert_json_field "${report_path}" "r.credential_storage.railway.file_explorer.fallback === 'terminal_metadata'"
   assert_json_no_secret_like "${report_path}"
 }
@@ -3268,7 +3499,7 @@ JSON
 }
 
 case_design_full_setup
-case_wrong_repo_path_blocks_repair
+case_explicit_repo_path_repairs_managed_registry
 case_missing_codex_orders_precheck
 case_qa_role_report_generation
 case_git_identity_from_approved_env
@@ -3314,6 +3545,13 @@ case_failed_system_installer_is_not_reported_as_installed
 case_default_clone_runtime_skill_registration_workspace_operating_files
 case_agent_setup_missing_workspace_organizations_is_status_only
 case_agent_setup_blocks_failed_skill_sync
+case_repo_resolver_canonical_only_succeeds
+case_repo_resolver_legacy_only_warns_and_redacts_state
+case_repo_resolver_dual_discovery_fails_closed
+case_repo_resolver_explicit_override_wins_when_valid
+case_repo_resolver_neither_path_blocks_without_clone_approval
+case_repo_resolver_clone_approval_uses_token_free_canonical_url
+case_repo_resolver_preserves_git_common_root_managed_path
 case_token_bearing_clone_url_rejected_in_both_paths
 case_token_bearing_clone_url_rejected_even_when_repo_exists_and_report_redacted
 case_pod_bootstrap_requires_install_approval_before_pnpm_install

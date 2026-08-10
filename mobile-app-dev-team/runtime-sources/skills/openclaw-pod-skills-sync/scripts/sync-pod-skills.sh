@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_PATH="${OPENCLAW_POD_SKILLS_REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
-SOURCE_ROOT="${OPENCLAW_POD_SKILLS_SOURCE_ROOT:-${REPO_PATH%/}/mobile-app-dev-team/runtime-sources/skills}"
+REPO_PATH="${OPENCLAW_POD_SKILLS_REPO_PATH:-/workspace/projects/wow-mg/new-mobile-app}"
+SOURCE_ROOT_INPUT="${OPENCLAW_POD_SKILLS_SOURCE_ROOT-}"
+SOURCE_ROOT=""
 SKILLS_ROOT="${OPENCLAW_POD_SKILLS_ROOT:-/workspace/skills}"
 CANDIDATE_ROOT="${OPENCLAW_POD_SKILLS_CANDIDATE_ROOT:-${REPO_PATH%/}/mobile-app-dev-team/runtime-sources/skills-candidate}"
 LEGACY_SOURCE_ROOT="${OPENCLAW_POD_SKILLS_LEGACY_SOURCE_ROOT:-${REPO_PATH%/}/mobile-app-dev-team/runtime-sources/pod-native-openclaw-skills}"
@@ -10,7 +11,7 @@ WORKSPACE_AGENTS_PATH="${OPENCLAW_WORKSPACE_AGENTS_PATH:-/workspace/AGENTS.md}"
 WORKSPACE_WORKFLOW_PATH="${OPENCLAW_WORKSPACE_WORKFLOW_PATH:-/workspace/WORKFLOW.md}"
 WORKSPACE_HEARTBEAT_PATH="${OPENCLAW_WORKSPACE_HEARTBEAT_PATH:-/workspace/HEARTBEAT.md}"
 WORKSPACE_TOOLS_PATH="${OPENCLAW_WORKSPACE_TOOLS_PATH:-/workspace/TOOLS.md}"
-CODEX_HOOK_SOURCE_PATH="${OPENCLAW_CODEX_RUN_SOURCE_PATH:-${SOURCE_ROOT%/}/codex-interactive-repo-work/scripts/codex-run}"
+CODEX_HOOK_SOURCE_PATH="${OPENCLAW_CODEX_RUN_SOURCE_PATH:-}"
 CODEX_HOOKS_ROOT="${OPENCLAW_CODEX_HOOKS_ROOT:-/workspace/codex-hooks}"
 CODEX_RUN_TARGET_PATH="${OPENCLAW_CODEX_RUN_TARGET_PATH:-${CODEX_HOOKS_ROOT%/}/codex-run}"
 ORGANIZATIONS_SOURCE_PATH="${OPENCLAW_ORGANIZATIONS_SOURCE_PATH:-${REPO_PATH%/}/mobile-app-dev-team/runtime-sources/organizations/ORGANIZATIONS.md}"
@@ -25,8 +26,58 @@ SOURCE_AUTHORITY="repo_sot"
 RUNTIME_TARGET="runtime_snapshot"
 
 redact() {
-  sed -E 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+  sed -E \
+    -e 's#([a-z][a-z0-9+.-]*://)[^/@[:space:]]+@#\1***REDACTED***@#Ig' \
+    -e 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
 }
+
+source_root_path_source="unresolved"
+source_root_migration_state="unresolved"
+source_root_warning=""
+source_root_resolution_status="resolved"
+
+resolve_source_root() {
+  local canonical="${REPO_PATH%/}/mobile-app-dev-team/runtime-sources/skills"
+  local legacy="${LEGACY_SOURCE_ROOT%/}"
+  local explicit="${SOURCE_ROOT_INPUT%/}"
+  local canonical_exists="false"
+  local legacy_exists="false"
+  if [[ -n "${explicit}" ]]; then
+    SOURCE_ROOT="${explicit}"
+    source_root_path_source="explicit"
+    source_root_migration_state="explicit_override"
+    return
+  fi
+  [[ -d "${canonical}" ]] && canonical_exists="true"
+  [[ -d "${legacy}" ]] && legacy_exists="true"
+  if [[ "${canonical_exists}" == "true" && "${legacy_exists}" == "true" ]]; then
+    SOURCE_ROOT="${canonical}"
+    source_root_path_source="ambiguous"
+    source_root_migration_state="canonical_and_legacy_present"
+    source_root_warning="source_root_ambiguous"
+    source_root_resolution_status="ambiguous"
+    return
+  fi
+  if [[ "${canonical_exists}" == "true" ]]; then
+    SOURCE_ROOT="${canonical}"
+    source_root_path_source="canonical"
+    source_root_migration_state="canonical_only"
+    return
+  fi
+  if [[ "${legacy_exists}" == "true" ]]; then
+    SOURCE_ROOT="${legacy}"
+    source_root_path_source="legacy_discovered"
+    source_root_migration_state="legacy_only_migrate_to_canonical"
+    source_root_warning="legacy_source_root_selected"
+    return
+  fi
+  SOURCE_ROOT="${canonical}"
+  source_root_path_source="canonical"
+  source_root_migration_state="canonical_missing"
+}
+
+resolve_source_root
+CODEX_HOOK_SOURCE_PATH="${CODEX_HOOK_SOURCE_PATH:-${SOURCE_ROOT%/}/codex-interactive-repo-work/scripts/codex-run}"
 
 node - \
   "${REPO_PATH}" \
@@ -46,10 +97,14 @@ node - \
   "${ROOM_TEXT_HARNESS_TARGET_PATH}" \
   "${ROLE_SLUG}" \
   "${EXPECTED_ROLE_SLUG}" \
-  "${REPORT_PATH}" \
-  "${MODE}" \
-  "${SOURCE_AUTHORITY}" \
-  "${RUNTIME_TARGET}" <<'NODE' 2> >(redact >&2)
+	  "${REPORT_PATH}" \
+	  "${MODE}" \
+	  "${SOURCE_AUTHORITY}" \
+	  "${RUNTIME_TARGET}" \
+	  "${source_root_path_source}" \
+	  "${source_root_migration_state}" \
+	  "${source_root_warning}" \
+	  "${source_root_resolution_status}" <<'NODE' 2> >(redact >&2)
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -77,6 +132,10 @@ const [
   mode,
   sourceAuthority,
   runtimeTarget,
+  sourceRootPathSource,
+  sourceRootMigrationState,
+  sourceRootWarning,
+  sourceRootResolutionStatus,
 ] = process.argv.slice(2);
 
 const schema = 'openclaw-pod-skills-sync/v2';
@@ -160,6 +219,9 @@ const report = {
   blockers: [],
   paths: {
     source_root: sourceRoot,
+    source_root_path_source: sourceRootPathSource,
+    source_root_migration_state: sourceRootMigrationState,
+    source_root_warning: sourceRootWarning || null,
     candidate_root: candidateRoot,
     legacy_source_root: legacySourceRoot,
     runtime_root: skillsRoot,
@@ -345,8 +407,11 @@ function normalizeRole(slug) {
 const roleSlug = normalizeRole(roleSlugRaw);
 const expectedRoleSlug = normalizeRole(expectedRoleSlugRaw);
 
-if (exists(legacySourceRoot)) {
-  block('legacy_path_seen', { path: legacySourceRoot });
+if (sourceRootResolutionStatus === 'ambiguous') {
+  block('source_root_ambiguous', {
+    path_source: sourceRootPathSource,
+    migration_state: sourceRootMigrationState,
+  });
 }
 
 if (normalizeRole(sourceRoot).includes('skills-candidate')) {

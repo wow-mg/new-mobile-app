@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_PATH="${REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
-REPO_CLONE_URL="${REPO_CLONE_URL:-https://github.com/Wondermove-Inc/new-mobile-app.git}"
+CANONICAL_REPO_URL="https://github.com/wow-mg/new-mobile-app.git"
+LEGACY_REPO_PATH="${PROJECT_BOOTSTRAP_LEGACY_REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+REPO_PATH_INPUT="${REPO_PATH-}"
+CANONICAL_REPO_PATH="${PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH:-/workspace/projects/wow-mg/new-mobile-app}"
+REPO_PATH=""
+REPO_CLONE_URL="${REPO_CLONE_URL:-${CANONICAL_REPO_URL}}"
 CODEX_MANAGED_PATHS="${CODEX_MANAGED_PATHS:-/workspace/CODEX_MANAGED_PATHS.md}"
 SKILLS_ROOT="${PROJECT_BOOTSTRAP_SKILLS_ROOT:-/workspace/skills}"
 WORKSPACE_ORGANIZATIONS_PATH="${PROJECT_BOOTSTRAP_WORKSPACE_ORGANIZATIONS_PATH:-/workspace/ORGANIZATIONS.md}"
+IDENTITY_PATH="${IDENTITY_PATH:-/workspace/IDENTITY}"
 REPORT_PATH="${PROJECT_BOOTSTRAP_REPORT_PATH:-${REPORT_PATH:-/workspace/state/project-bootstrap-report.json}}"
 POD_ROLE_BOOTSTRAP_REPORT="${POD_ROLE_BOOTSTRAP_REPORT:-/workspace/state/pod-role-bootstrap-report.json}"
 PROJECT_BOOTSTRAP_AGENT_SETUP_REPORT="${PROJECT_BOOTSTRAP_AGENT_SETUP_REPORT_PATH:-/workspace/state/project-bootstrap-agent-setup-report.json}"
@@ -17,7 +22,55 @@ BLOCKERS_MD_PATH="${PROJECT_BOOTSTRAP_BLOCKERS_MD_PATH:-${BLOCKERS_MD_PATH:-/wor
 BLOCKER_RESOLUTION_GUIDE="${PROJECT_BOOTSTRAP_BLOCKER_RESOLUTION_GUIDE:-${SKILL_ROOT}/references/blocker-resolution-guide.md}"
 
 redact() {
-  sed -E 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+  sed -E \
+    -e 's#([a-z][a-z0-9+.-]*://)[^/@[:space:]]+@#\1***REDACTED***@#Ig' \
+    -e 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+}
+
+repo_path_source="unresolved"
+repo_migration_state="unresolved"
+repo_warning=""
+repo_resolution_status="resolved"
+
+resolve_repo_path() {
+  local canonical="${CANONICAL_REPO_PATH%/}"
+  local legacy="${LEGACY_REPO_PATH%/}"
+  local explicit="${REPO_PATH_INPUT%/}"
+  local canonical_exists="false"
+  local legacy_exists="false"
+
+  if [[ -n "${explicit}" ]]; then
+    REPO_PATH="${explicit}"
+    repo_path_source="explicit"
+    repo_migration_state="explicit_override"
+    return
+  fi
+  [[ -d "${canonical}" ]] && canonical_exists="true"
+  [[ -d "${legacy}" ]] && legacy_exists="true"
+  if [[ "${canonical_exists}" == "true" && "${legacy_exists}" == "true" ]]; then
+    REPO_PATH="${canonical}"
+    repo_path_source="ambiguous"
+    repo_migration_state="canonical_and_legacy_present"
+    repo_warning="repo_path_ambiguous"
+    repo_resolution_status="ambiguous"
+    return
+  fi
+  if [[ "${canonical_exists}" == "true" ]]; then
+    REPO_PATH="${canonical}"
+    repo_path_source="canonical"
+    repo_migration_state="canonical_only"
+    return
+  fi
+  if [[ "${legacy_exists}" == "true" ]]; then
+    REPO_PATH="${legacy}"
+    repo_path_source="legacy_discovered"
+    repo_migration_state="legacy_only_migrate_to_canonical"
+    repo_warning="legacy_repo_path_selected"
+    return
+  fi
+  REPO_PATH="${canonical}"
+  repo_path_source="canonical_clone_target"
+  repo_migration_state="canonical_missing_clone_required"
 }
 
 command_status() {
@@ -64,8 +117,8 @@ resolve_role() {
 }
 
 read_identity_role() {
-  if [[ -r /workspace/IDENTITY ]]; then
-    head -n 1 /workspace/IDENTITY | tr -d '\r'
+  if [[ -r "${IDENTITY_PATH}" ]]; then
+    head -n 1 "${IDENTITY_PATH}" | tr -d '\r'
     return
   fi
 
@@ -111,13 +164,19 @@ mcp_status() {
   fi
 }
 
+resolve_repo_path
 managed_path_status="missing registry"
 managed_path="${REPO_PATH%/}/"
 if [[ -r "${CODEX_MANAGED_PATHS}" ]]; then
   if grep -Fx -- "- ${managed_path}" "${CODEX_MANAGED_PATHS}" >/dev/null 2>&1; then
     managed_path_status="present"
   else
-    managed_path_status="missing managed path entry"
+    common_dir="$(git -C "${REPO_PATH}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    if [[ -n "${common_dir}" ]] && grep -Fx -- "- $(dirname "${common_dir}")/" "${CODEX_MANAGED_PATHS}" >/dev/null 2>&1; then
+      managed_path_status="present_via_git_common_root"
+    else
+      managed_path_status="missing managed path entry"
+    fi
   fi
 fi
 
@@ -244,9 +303,13 @@ node - "$REPORT_PATH" \
   "$(status_from_env_ref "${API_SECRET_REF:-${DATABASE_URL_SECRET_NAME:-}}")" \
   "$(status_from_env_ref "${HUMAN_GATE_V1_PATH:-}")" \
   "$WORKSPACE_ORGANIZATIONS_PATH" \
-  "$(readable_file_status "${WORKSPACE_ORGANIZATIONS_PATH}")" \
-  "${PROJECT_BOOTSTRAP_USER_LANGUAGE:-auto}" \
-  "${PROJECT_BOOTSTRAP_CURRENT_USER_LANGUAGE:-}" <<'NODE'
+	  "$(readable_file_status "${WORKSPACE_ORGANIZATIONS_PATH}")" \
+	  "${PROJECT_BOOTSTRAP_USER_LANGUAGE:-auto}" \
+	  "${PROJECT_BOOTSTRAP_CURRENT_USER_LANGUAGE:-}" \
+	  "${repo_path_source}" \
+	  "${repo_migration_state}" \
+	  "${repo_warning}" \
+	  "${repo_resolution_status}" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -313,6 +376,10 @@ const [
   workspaceOrganizationsStatus,
   userLanguageRequestedRaw,
   currentUserLanguageHintRaw,
+  repoPathSource,
+  repoMigrationState,
+  repoWarning,
+  repoResolutionStatus,
 ] = process.argv.slice(2);
 
 const blockers = [];
@@ -380,7 +447,7 @@ const routing = {
     '/workspace/IDENTITY',
     '/workspace/state/project-bootstrap-role.env',
   ],
-  repo_sot_root: '/workspace/projects/Wondermove-Inc/new-mobile-app',
+  repo_sot_root: repoPath,
   reason: 'resolve role, entry case, allowed repo-local Codex skills, reviewers, and durable artifact stage',
 };
 const workspaceSkillsSyncStatus = setupStatus('workspace_skills', 'sync', 'status');
@@ -402,6 +469,8 @@ if (expectedRoleStatus === 'mismatch') blockers.push('WM_EXPECTED_ROLE mismatch'
 if (expectedRoleCanonicalStatus === 'unknown') blockers.push('unknown WM_EXPECTED_ROLE canonical slug');
 if (expectedRoleCanonicalStatus === 'non_canonical') blockers.push('WM_EXPECTED_ROLE must use canonical role slug');
 if (tokenBearingCloneUrl) blockers.push('token-bearing REPO_CLONE_URL rejected');
+if (repoResolutionStatus === 'ambiguous') blockers.push('repo-path-ambiguous');
+if (repoPathStatus !== 'present' && repoPathSource === 'canonical_clone_target' && !tokenBearingCloneUrl) blockers.push('repo-clone-approval-required');
 if (repoPathStatus !== 'present' && (!repoCloneUrl || tokenBearingCloneUrl)) {
   blockers.push('repo missing and REPO_CLONE_URL is missing or token-bearing');
 }
@@ -419,7 +488,7 @@ if (repoPathStatus === 'present') {
     if (status !== 'present') blockers.push(`missing repo SoT file ${name}`);
   }
 }
-if (managedPathStatus !== 'present') blockers.push(managedPathStatus);
+if (managedPathStatus !== 'present' && managedPathStatus !== 'present_via_git_common_root') blockers.push(managedPathStatus);
 requirePresent('missing /workspace/skills/project-bootstrap', projectBootstrapSkill);
 requirePresent('missing /workspace/skills/codex-cli-auth-setup', codexCliAuthSetupSkill);
 requirePresent('missing /workspace/skills/pod-role-bootstrap', podRoleBootstrapSkill);
@@ -984,9 +1053,12 @@ const report = {
     },
   },
   repo: {
-    clone_url_status: tokenBearingCloneUrl ? 'token_bearing_or_rejected' : 'configured_non_secret',
+    clone_url_status: tokenBearingCloneUrl ? 'token_bearing_or_rejected' : 'canonical_https',
     path: repoPath,
     path_status: repoPathStatus,
+    path_source: repoPathSource,
+    migration_state: repoMigrationState,
+    warning: repoWarning || null,
     managed_path: {
       registry: managedRegistry,
       status: managedPathStatus,

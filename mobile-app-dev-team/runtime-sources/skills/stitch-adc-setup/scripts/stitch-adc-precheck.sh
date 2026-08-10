@@ -9,10 +9,48 @@ HUMAN_PRESENT="${STITCH_ADC_HUMAN_PRESENT:-false}"
 GOOGLE_CLOUD_PROJECT_ID="${STITCH_ADC_GOOGLE_CLOUD_PROJECT:-}"
 ENABLE_STITCH_API="${STITCH_ADC_ENABLE_STITCH_API:-false}"
 STITCH_API_SERVICE_NAME="stitch.googleapis.com"
-REPO_ROOT="${STITCH_ADC_REPO_ROOT:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+CANONICAL_REPO_ROOT="${STITCH_ADC_CANONICAL_REPO_ROOT:-/workspace/projects/wow-mg/new-mobile-app}"
+LEGACY_REPO_ROOT="${STITCH_ADC_LEGACY_REPO_ROOT:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+REPO_ROOT_INPUT="${STITCH_ADC_REPO_ROOT-}"
+REPO_ROOT=""
 
 redact() {
-  sed -E 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+  sed -E \
+    -e 's#([a-z][a-z0-9+.-]*://)[^/@[:space:]]+@#\1***REDACTED***@#Ig' \
+    -e 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+}
+
+repo_path_source="unresolved"
+repo_migration_state="unresolved"
+repo_warning=""
+
+resolve_repo_root() {
+  local canonical="${CANONICAL_REPO_ROOT%/}"
+  local legacy="${LEGACY_REPO_ROOT%/}"
+  local explicit="${REPO_ROOT_INPUT%/}"
+  if [[ -n "${explicit}" ]]; then
+    REPO_ROOT="${explicit}"
+    repo_path_source="explicit"
+    repo_migration_state="explicit_override"
+  elif [[ -d "${canonical}" && -d "${legacy}" ]]; then
+    REPO_ROOT="${canonical}"
+    repo_path_source="ambiguous"
+    repo_migration_state="canonical_and_legacy_present"
+    repo_warning="repo_path_ambiguous"
+  elif [[ -d "${canonical}" ]]; then
+    REPO_ROOT="${canonical}"
+    repo_path_source="canonical"
+    repo_migration_state="canonical_only"
+  elif [[ -d "${legacy}" ]]; then
+    REPO_ROOT="${legacy}"
+    repo_path_source="legacy_discovered"
+    repo_migration_state="legacy_only_migrate_to_canonical"
+    repo_warning="legacy_repo_path_selected"
+  else
+    REPO_ROOT="${canonical}"
+    repo_path_source="canonical"
+    repo_migration_state="canonical_missing"
+  fi
 }
 
 command_status() {
@@ -251,6 +289,7 @@ configure_stitch_api_service() {
 }
 
 mkdir -p "$(dirname "${REPORT_PATH}")"
+resolve_repo_root
 
 gcloud_command_status="missing"
 gcloud_install_decision="not_checked"
@@ -312,8 +351,11 @@ node - \
   "$codex_cli" \
   "$stitch_mcp_status" \
   "$AGENT_TOOL_BIN_DIR" \
-  "$STITCH_API_SERVICE_NAME" \
-  "$REPO_ROOT" <<'NODE'
+	  "$STITCH_API_SERVICE_NAME" \
+	  "$REPO_ROOT" \
+	  "$repo_path_source" \
+	  "$repo_migration_state" \
+	  "$repo_warning" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
 const [
@@ -340,6 +382,9 @@ const [
   agentToolBinDir,
   stitchApiServiceName,
   repoRoot,
+  repoPathSource,
+  repoMigrationState,
+  repoWarning,
 ] = process.argv.slice(2);
 
 const ready =
@@ -440,6 +485,11 @@ const report = {
   schema: 'stitch-adc-setup/v1',
   status: ready ? 'ready_for_design_gate' : 'blocked',
   summary: {
+    repo_resolution: {
+      path_source: repoPathSource,
+      migration_state: repoMigrationState,
+      warning: repoWarning || null,
+    },
     google_cloud_project: {
       status: gcloudProjectStatus,
       project_id: safeString(gcloudProjectId),

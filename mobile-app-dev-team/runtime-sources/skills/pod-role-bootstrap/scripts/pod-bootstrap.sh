@@ -2,7 +2,13 @@
 set -euo pipefail
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO_PATH="${REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+CANONICAL_REPO_URL="https://github.com/wow-mg/new-mobile-app.git"
+LEGACY_REPO_PATH="${POD_ROLE_BOOTSTRAP_LEGACY_REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+REPO_PATH_INPUT="${REPO_PATH-}"
+CANONICAL_REPO_PATH="${POD_ROLE_BOOTSTRAP_CANONICAL_REPO_PATH:-/workspace/projects/wow-mg/new-mobile-app}"
+REPO_PATH=""
+REPO_CLONE_URL="${REPO_CLONE_URL:-${CANONICAL_REPO_URL}}"
+CLONE_APPROVED="${POD_ROLE_BOOTSTRAP_CLONE_APPROVED:-${REPO_CLONE_APPROVED:-false}}"
 REPORT_PATH="${REPORT_PATH:-/workspace/state/pod-role-bootstrap-report.json}"
 EXPECTED_PNPM_VERSION="${EXPECTED_PNPM_VERSION:-9.15.9}"
 CODEX_MANAGED_PATHS="${CODEX_MANAGED_PATHS:-/workspace/CODEX_MANAGED_PATHS.md}"
@@ -23,7 +29,52 @@ redact() {
     -e 's/(token|key|secret|password)([=: ][^ ,]+)/\1=***REDACTED***/Ig'
 }
 has_token_bearing_clone_url() {
-  [[ "${REPO_CLONE_URL:-}" =~ ://[^/[:space:]]+@ ]] || [[ "${REPO_CLONE_URL:-}" =~ (token|password|secret|key)= ]]
+  [[ "${REPO_CLONE_URL}" =~ ://[^/[:space:]]+@ ]] || [[ "${REPO_CLONE_URL}" =~ (token|password|secret|key)= ]]
+}
+
+repo_path_source="unresolved"
+repo_migration_state="unresolved"
+repo_warning=""
+repo_resolution_status="resolved"
+
+resolve_repo_path() {
+  local canonical="${CANONICAL_REPO_PATH%/}"
+  local legacy="${LEGACY_REPO_PATH%/}"
+  local explicit="${REPO_PATH_INPUT%/}"
+  local canonical_exists="false"
+  local legacy_exists="false"
+  if [[ -n "${explicit}" ]]; then
+    REPO_PATH="${explicit}"
+    repo_path_source="explicit"
+    repo_migration_state="explicit_override"
+    return
+  fi
+  [[ -d "${canonical}" ]] && canonical_exists="true"
+  [[ -d "${legacy}" ]] && legacy_exists="true"
+  if [[ "${canonical_exists}" == "true" && "${legacy_exists}" == "true" ]]; then
+    REPO_PATH="${canonical}"
+    repo_path_source="ambiguous"
+    repo_migration_state="canonical_and_legacy_present"
+    repo_warning="repo_path_ambiguous"
+    repo_resolution_status="ambiguous"
+    return
+  fi
+  if [[ "${canonical_exists}" == "true" ]]; then
+    REPO_PATH="${canonical}"
+    repo_path_source="canonical"
+    repo_migration_state="canonical_only"
+    return
+  fi
+  if [[ "${legacy_exists}" == "true" ]]; then
+    REPO_PATH="${legacy}"
+    repo_path_source="legacy_discovered"
+    repo_migration_state="legacy_only_migrate_to_canonical"
+    repo_warning="legacy_repo_path_selected"
+    return
+  fi
+  REPO_PATH="${canonical}"
+  repo_path_source="canonical_clone_target"
+  repo_migration_state="canonical_missing_clone_required"
 }
 
 resolve_role() {
@@ -43,17 +94,18 @@ write_status_report() {
   local status="$1" repo_acquisition="$2" managed_path="$3" preflight_status="$4" blocker="$5"
   local preflight_json="${6:-}" trust_json="${7:-}" identity_json="${8:-}" package_manager_status="${9:-not_started}"
   local github_auth_status="${10:-}" github_auth_remediation="${11:-}"
-  node - "$REPORT_PATH" "$role" "$REPO_PATH" "$CODEX_MANAGED_PATHS" "$EXPECTED_PNPM_VERSION" "$status" "$repo_acquisition" "$managed_path" "$preflight_status" "$blocker" "$preflight_json" "$trust_json" "$identity_json" "$package_manager_status" "$github_auth_status" "$github_auth_remediation" <<'NODE'
+  node - "$REPORT_PATH" "$role" "$REPO_PATH" "$CODEX_MANAGED_PATHS" "$EXPECTED_PNPM_VERSION" "$status" "$repo_acquisition" "$managed_path" "$preflight_status" "$blocker" "$preflight_json" "$trust_json" "$identity_json" "$package_manager_status" "$github_auth_status" "$github_auth_remediation" "$repo_path_source" "$repo_migration_state" "$repo_warning" <<'NODE'
 const fs = require('node:fs');
-const [reportPath, role, repoPath, managedPathsRegistry, expectedPnpmVersion, status, repoAcquisition, managedPath, preflightStatus, blocker, preflightJsonPath, trustJsonPath, identityJsonPath, packageManagerStatus, githubAuthStatus, githubAuthRemediation] = process.argv.slice(2);
+const [reportPath, role, repoPath, managedPathsRegistry, expectedPnpmVersion, status, repoAcquisition, managedPath, preflightStatus, blocker, preflightJsonPath, trustJsonPath, identityJsonPath, packageManagerStatus, githubAuthStatus, githubAuthRemediation, pathSource, migrationState, warning] = process.argv.slice(2);
 const readJson = (path) => {
   if (!path || !fs.existsSync(path)) return null;
   try { return JSON.parse(fs.readFileSync(path, 'utf8')); }
   catch { return { parse_status: 'unavailable' }; }
 };
 const report = {
-  schema: 'pod-role-bootstrap/v2', status, role, repo_path: repoPath,
-  repo_acquisition: repoAcquisition,
+      schema: 'pod-role-bootstrap/v2', status, role, repo_path: repoPath,
+      repo_acquisition: repoAcquisition,
+      repo_resolution: { path_source: pathSource, migration_state: migrationState, warning: warning || null },
   managed_path: { registry: managedPathsRegistry, status: managedPath },
   git_identity: readJson(identityJsonPath),
   codex_startup_trust: readJson(trustJsonPath),
@@ -72,10 +124,14 @@ ensure_repo_checkout() {
     write_status_report "blocked" "token_bearing_or_rejected" "not_checked" "skipped" "token-bearing REPO_CLONE_URL rejected"
     echo "pod-role-bootstrap failed: token-bearing REPO_CLONE_URL rejected" >&2; exit 1
   fi
+  if [[ "${repo_resolution_status}" == "ambiguous" ]]; then
+    write_status_report "blocked" "ambiguous" "not_checked" "skipped" "repo-path-ambiguous"
+    echo "pod-role-bootstrap failed: repo path ambiguous; report=${REPORT_PATH}" >&2; exit 1
+  fi
   if [[ -d "${REPO_PATH}" ]]; then printf '%s\n' "existing"; return; fi
-  if [[ -z "${REPO_CLONE_URL:-}" ]]; then
-    write_status_report "blocked" "missing REPO_CLONE_URL" "not_checked" "skipped" "repo path missing and REPO_CLONE_URL is not configured"
-    echo "pod-role-bootstrap failed: repo path missing and REPO_CLONE_URL is not configured" >&2; exit 1
+  if [[ "${CLONE_APPROVED}" != "true" ]]; then
+    write_status_report "blocked" "clone_approval_required" "not_checked" "skipped" "repo-clone-approval-required"
+    echo "pod-role-bootstrap blocked: repo clone requires explicit approval; report=${REPORT_PATH}" >&2; exit 1
   fi
   if command -v gh >/dev/null 2>&1; then gh auth status >/dev/null 2>/dev/null || true; fi
   mkdir -p "$(dirname "${REPO_PATH}")"
@@ -104,6 +160,7 @@ role="$(resolve_role || true)"
 if [[ -z "${role}" ]]; then echo "pod-role-bootstrap failed: missing role identity" >&2; exit 1; fi
 if [[ -n "${WM_EXPECTED_ROLE:-}" && "${role}" != "${WM_EXPECTED_ROLE}" ]]; then echo "pod-role-bootstrap failed: role identity mismatch" >&2; exit 1; fi
 mkdir -p "$(dirname "${REPORT_PATH}")"
+resolve_repo_path
 repo_acquisition="$(ensure_repo_checkout)"
 managed_path="$(check_managed_path)"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_PATH="${REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+REPO_PATH="${REPO_PATH:-/workspace/projects/wow-mg/new-mobile-app}"
 AGENT_ID_VALUE="${AGENT_ID:-}"
 ROLE_VALUE="${WM_ROLE:-}"
 

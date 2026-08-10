@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_PATH="${REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
-REPO_CLONE_URL="${REPO_CLONE_URL:-https://github.com/Wondermove-Inc/new-mobile-app.git}"
-CANONICAL_REPO_PATH="${PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+CANONICAL_REPO_URL="https://github.com/wow-mg/new-mobile-app.git"
+LEGACY_REPO_PATH="${PROJECT_BOOTSTRAP_LEGACY_REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
+REPO_PATH_INPUT="${REPO_PATH-}"
+CANONICAL_REPO_PATH="${PROJECT_BOOTSTRAP_CANONICAL_REPO_PATH:-/workspace/projects/wow-mg/new-mobile-app}"
+REPO_PATH=""
+REPO_CLONE_URL="${REPO_CLONE_URL:-${CANONICAL_REPO_URL}}"
+CLONE_APPROVED="${PROJECT_BOOTSTRAP_CLONE_APPROVED:-${REPO_CLONE_APPROVED:-false}}"
 CODEX_MANAGED_PATHS="${CODEX_MANAGED_PATHS:-/workspace/CODEX_MANAGED_PATHS.md}"
 STATE_DIR="${STATE_DIR:-/workspace/state}"
 IDENTITY_PATH="${IDENTITY_PATH:-/workspace/IDENTITY}"
@@ -20,13 +24,16 @@ AGENT_TOOL_BIN_DIR="${PROJECT_BOOTSTRAP_AGENT_TOOL_BIN_DIR:-${STATE_DIR}/project
 RAILWAY_INSTALLER_PATH="${PROJECT_BOOTSTRAP_RAILWAY_INSTALLER_PATH:-}"
 GCLOUD_INSTALLER_PATH="${PROJECT_BOOTSTRAP_GCLOUD_INSTALLER_PATH:-}"
 INSTALL_APPROVED="${PROJECT_BOOTSTRAP_INSTALL_APPROVED:-false}"
+NPM_GLOBAL_INSTALL_APPROVED="${PROJECT_BOOTSTRAP_NPM_GLOBAL_INSTALL_APPROVED:-false}"
 SKILLS_ROOT="${PROJECT_BOOTSTRAP_SKILLS_ROOT:-/workspace/skills}"
 WORKSPACE_AGENTS_PATH="${PROJECT_BOOTSTRAP_WORKSPACE_AGENTS_PATH:-/workspace/AGENTS.md}"
 WORKSPACE_WORKFLOW_PATH="${PROJECT_BOOTSTRAP_WORKSPACE_WORKFLOW_PATH:-/workspace/WORKFLOW.md}"
 WORKSPACE_HEARTBEAT_PATH="${PROJECT_BOOTSTRAP_WORKSPACE_HEARTBEAT_PATH:-/workspace/HEARTBEAT.md}"
 WORKSPACE_TOOLS_PATH="${PROJECT_BOOTSTRAP_WORKSPACE_TOOLS_PATH:-/workspace/TOOLS.md}"
-REPO_SOURCE_PATH="${PROJECT_BOOTSTRAP_REPO_SOURCE_PATH:-${REPO_PATH}}"
-ORGANIZATIONS_SOURCE_PATH="${PROJECT_BOOTSTRAP_ORGANIZATIONS_SOURCE_PATH:-${REPO_SOURCE_PATH%/}/mobile-app-dev-team/runtime-sources/organizations/ORGANIZATIONS.md}"
+REPO_SOURCE_PATH_INPUT="${PROJECT_BOOTSTRAP_REPO_SOURCE_PATH-}"
+REPO_SOURCE_PATH=""
+ORGANIZATIONS_SOURCE_PATH_INPUT="${PROJECT_BOOTSTRAP_ORGANIZATIONS_SOURCE_PATH-}"
+ORGANIZATIONS_SOURCE_PATH=""
 WORKSPACE_ORGANIZATIONS_PATH="${PROJECT_BOOTSTRAP_WORKSPACE_ORGANIZATIONS_PATH:-/workspace/ORGANIZATIONS.md}"
 OPENCLAW_POD_SKILLS_SYNC_REPORT_PATH="${OPENCLAW_POD_SKILLS_SYNC_REPORT_PATH:-${STATE_DIR}/openclaw-pod-skills-sync-report.json}"
 OPENCLAW_POD_SKILLS_SYNC="${OPENCLAW_POD_SKILLS_SYNC:-${SKILLS_ROOT%/}/openclaw-pod-skills-sync/scripts/sync-pod-skills.sh}"
@@ -34,7 +41,65 @@ HUMAN_PRESENT="${PROJECT_BOOTSTRAP_HUMAN_PRESENT:-false}"
 CREDENTIAL_FILE_EXPLORER_OPEN="${PROJECT_BOOTSTRAP_OPEN_CREDENTIAL_FILE_EXPLORER:-false}"
 
 redact() {
-  sed -E 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+  sed -E \
+    -e 's#([a-z][a-z0-9+.-]*://)[^/@[:space:]]+@#\1***REDACTED***@#Ig' \
+    -e 's/(token|key|secret|password|credential)([=: ][^ ]+)/\1=***REDACTED***/Ig'
+}
+
+has_token_bearing_value() {
+  local value="$1"
+  [[ "${value}" =~ ://[^/[:space:]]+@ ]] || [[ "${value}" =~ (token|password|secret|key)= ]]
+}
+
+repo_path_source="unresolved"
+repo_migration_state="unresolved"
+repo_warning=""
+repo_resolution_status="resolved"
+
+resolve_repo_path() {
+  local canonical="${CANONICAL_REPO_PATH%/}"
+  local legacy="${LEGACY_REPO_PATH%/}"
+  local explicit="${REPO_PATH_INPUT%/}"
+  local canonical_exists="false"
+  local legacy_exists="false"
+
+  if [[ -n "${explicit}" ]]; then
+    REPO_PATH="${explicit}"
+    repo_path_source="explicit"
+    repo_migration_state="explicit_override"
+    return
+  fi
+
+  [[ -d "${canonical}" ]] && canonical_exists="true"
+  [[ -d "${legacy}" ]] && legacy_exists="true"
+
+  if [[ "${canonical_exists}" == "true" && "${legacy_exists}" == "true" ]]; then
+    REPO_PATH="${canonical}"
+    repo_path_source="ambiguous"
+    repo_migration_state="canonical_and_legacy_present"
+    repo_warning="repo_path_ambiguous"
+    repo_resolution_status="ambiguous"
+    return
+  fi
+
+  if [[ "${canonical_exists}" == "true" ]]; then
+    REPO_PATH="${canonical}"
+    repo_path_source="canonical"
+    repo_migration_state="canonical_only"
+    return
+  fi
+
+  if [[ "${legacy_exists}" == "true" ]]; then
+    REPO_PATH="${legacy}"
+    repo_path_source="legacy_discovered"
+    repo_migration_state="legacy_only_migrate_to_canonical"
+    repo_warning="legacy_repo_path_selected"
+    return
+  fi
+
+  REPO_PATH="${canonical}"
+  repo_path_source="canonical_clone_target"
+  repo_migration_state="canonical_missing_clone_required"
 }
 
 normalize_role() {
@@ -173,12 +238,7 @@ managed_path_status="not_checked"
 
 repair_managed_path_registry() {
   local managed_path="${REPO_PATH%/}/"
-  local canonical_path="${CANONICAL_REPO_PATH%/}/"
-
-  if [[ "${managed_path}" != "${canonical_path}" ]]; then
-    managed_path_status="blocked_wrong_repo_path"
-    return
-  fi
+  local common_dir common_root
 
   mkdir -p "$(dirname "${CODEX_MANAGED_PATHS}")"
 
@@ -187,6 +247,15 @@ repair_managed_path_registry() {
       printf '# Codex-managed Paths\n\n'
       printf 'Add repository or directory paths here. Any task targeting these paths must be executed through Codex CLI.\n\n'
     } > "${CODEX_MANAGED_PATHS}"
+  fi
+
+  common_dir="$(git -C "${REPO_PATH}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [[ -n "${common_dir}" ]]; then
+    common_root="$(dirname "${common_dir}")/"
+    if grep -Fx -- "- ${common_root}" "${CODEX_MANAGED_PATHS}" >/dev/null 2>&1; then
+      managed_path_status="present_via_git_common_root"
+      return
+    fi
   fi
 
   if ! grep -Fx -- "- ${managed_path}" "${CODEX_MANAGED_PATHS}" >/dev/null 2>&1; then
@@ -269,16 +338,24 @@ metadata_status() {
 }
 
 has_token_bearing_clone_url() {
-  [[ "${REPO_CLONE_URL}" =~ ://[^/[:space:]]+@ ]] || [[ "${REPO_CLONE_URL}" =~ (token|password|secret|key)= ]]
+  has_token_bearing_value "${REPO_CLONE_URL}"
 }
 
 ensure_repo_checkout() {
+  if has_token_bearing_clone_url; then
+    printf '%s\n' "blocked_token_bearing_or_rejected"
+    return
+  fi
+  if [[ "${repo_resolution_status}" == "ambiguous" ]]; then
+    printf '%s\n' "ambiguous"
+    return
+  fi
   if [[ -d "${REPO_PATH}" ]]; then
     printf '%s\n' "present"
     return
   fi
-  if [[ -z "${REPO_CLONE_URL}" || "$(has_token_bearing_clone_url && printf yes || printf no)" == "yes" ]]; then
-    printf '%s\n' "blocked"
+  if [[ "${CLONE_APPROVED}" != "true" ]]; then
+    printf '%s\n' "clone_approval_required"
     return
   fi
   mkdir -p "$(dirname "${REPO_PATH}")"
@@ -522,8 +599,13 @@ ensure_railway_cli() {
     return
   fi
 
+  if [[ -n "${RAILWAY_INSTALLER_PATH}" && -x "${RAILWAY_INSTALLER_PATH}" ]]; then
+    ensure_required_cli "railway" "${RAILWAY_INSTALLER_PATH}" "railway"
+    return
+  fi
+
   if command -v npm >/dev/null 2>&1; then
-    if [[ "${INSTALL_APPROVED}" != "true" ]]; then
+    if [[ "${INSTALL_APPROVED}" != "true" || "${NPM_GLOBAL_INSTALL_APPROVED}" != "true" ]]; then
       railway_command_status="missing"
       railway_install_decision="install_blocked_needs_approval"
       railway_installer_status="approval_required"
@@ -546,11 +628,6 @@ ensure_railway_cli() {
       railway_installer_status="failed"
       railway_version_status="not_checked"
     fi
-    return
-  fi
-
-  if [[ -n "${RAILWAY_INSTALLER_PATH}" && -x "${RAILWAY_INSTALLER_PATH}" ]]; then
-    ensure_required_cli "railway" "${RAILWAY_INSTALLER_PATH}" "railway"
     return
   fi
 
@@ -671,7 +748,7 @@ configure_git_identity() {
     return
   fi
 
-  if git config --get user.name >/dev/null 2>&1 && git config --get user.email >/dev/null 2>&1; then
+  if git config --global --get user.name >/dev/null 2>&1 && git config --global --get user.email >/dev/null 2>&1; then
     printf '%s\n' "already_configured"
     return
   fi
@@ -704,7 +781,7 @@ configure_git_identity() {
 
   git config --global user.name "${approved_git_name}"
   git config --global user.email "${approved_git_email}"
-  if git config --get user.name >/dev/null 2>&1 && git config --get user.email >/dev/null 2>&1; then
+  if git config --global --get user.name >/dev/null 2>&1 && git config --global --get user.email >/dev/null 2>&1; then
     printf '%s\n' "configured_from_approved_source"
   else
     printf '%s\n' "configuration_unverified"
@@ -731,6 +808,9 @@ configure_github_auth() {
 
 mkdir -p "${STATE_DIR}" "$(dirname "${REPORT_PATH}")"
 
+resolve_repo_path
+REPO_SOURCE_PATH="${REPO_SOURCE_PATH_INPUT:-${REPO_PATH}}"
+ORGANIZATIONS_SOURCE_PATH="${ORGANIZATIONS_SOURCE_PATH_INPUT:-${REPO_SOURCE_PATH%/}/mobile-app-dev-team/runtime-sources/organizations/ORGANIZATIONS.md}"
 repo_checkout_status="$(ensure_repo_checkout)"
 role_status="not_resolved"
 resolved_role=""
@@ -905,7 +985,7 @@ if [[ "${PROJECT_BOOTSTRAP_RUN_PREFLIGHT:-0}" == "1" ]]; then
   fi
 fi
 
-node - "$REPORT_PATH" "$resolved_role" "$role_status" "$IDENTITY_PATH" "$ROLE_ENV_PATH" "$CODEX_MANAGED_PATHS" "$REPO_PATH" "$CANONICAL_REPO_PATH" "$managed_path_status" "$codex_setup_status" "$mobile_mcp_status" "$serena_mcp_status" "$stitch_mcp_status" "$expo_mcp_status" "$atlassian_mcp_status" "$node_repl_mcp_status" "$playwright_mcp_status" "$railway_command_status" "$railway_install_decision" "$railway_installer_status" "$railway_version_status" "$railway_auth_status" "$railway_login_flow" "$gcloud_command_status" "$gcloud_install_decision" "$gcloud_installer_status" "$gcloud_version_status" "$gcloud_auth_status" "$gcloud_login_flow" "$gcloud_adc_status" "$gcloud_adc_login_flow" "$gcloud_project_status" "$gcloud_project_command" "$gcloud_project_set_flow" "$AGENT_TOOL_BIN_DIR" "$stitch_report_status" "$eas_report_status" "$git_identity_status" "$github_auth_status" "$preflight_status" "$credential_file_explorer" "$CREDENTIAL_FILE_EXPLORER_OPEN" "$railway_credentials_path" "$(metadata_status "${railway_credentials_path}")" "$gcloud_credentials_path" "$(metadata_status "${gcloud_credentials_path}")" "$gcloud_adc_path" "$(metadata_status "${gcloud_adc_path}")" "$github_credentials_path" "$(metadata_status "${github_credentials_path}")" "$expo_credentials_path" "$(metadata_status "${expo_credentials_path}")" "$eas_credentials_path" "$(metadata_status "${eas_credentials_path}")" "$REPO_CLONE_URL" "$repo_checkout_status" "$SKILLS_ROOT" "$workspace_skills_sync_status" "$OPENCLAW_POD_SKILLS_SYNC_REPORT_PATH" "$openclaw_pod_skills_sync_skill_status" "$project_bootstrap_skill_status" "$codex_cli_auth_setup_skill_status" "$pod_role_bootstrap_skill_status" "$eas_robot_auth_setup_skill_status" "$stitch_adc_setup_skill_status" "$codex_role_workflow_skill_status" "$codex_interactive_repo_work_skill_status" "$WORKSPACE_AGENTS_PATH" "$workspace_agents_status" "$WORKSPACE_ORGANIZATIONS_PATH" "$workspace_organizations_status" "$expo_mcp_auth_status" "$expo_cli_auth_status" <<'NODE'
+node - "$REPORT_PATH" "$resolved_role" "$role_status" "$IDENTITY_PATH" "$ROLE_ENV_PATH" "$CODEX_MANAGED_PATHS" "$REPO_PATH" "$CANONICAL_REPO_PATH" "$managed_path_status" "$codex_setup_status" "$mobile_mcp_status" "$serena_mcp_status" "$stitch_mcp_status" "$expo_mcp_status" "$atlassian_mcp_status" "$node_repl_mcp_status" "$playwright_mcp_status" "$railway_command_status" "$railway_install_decision" "$railway_installer_status" "$railway_version_status" "$railway_auth_status" "$railway_login_flow" "$gcloud_command_status" "$gcloud_install_decision" "$gcloud_installer_status" "$gcloud_version_status" "$gcloud_auth_status" "$gcloud_login_flow" "$gcloud_adc_status" "$gcloud_adc_login_flow" "$gcloud_project_status" "$gcloud_project_command" "$gcloud_project_set_flow" "$AGENT_TOOL_BIN_DIR" "$stitch_report_status" "$eas_report_status" "$git_identity_status" "$github_auth_status" "$preflight_status" "$credential_file_explorer" "$CREDENTIAL_FILE_EXPLORER_OPEN" "$railway_credentials_path" "$(metadata_status "${railway_credentials_path}")" "$gcloud_credentials_path" "$(metadata_status "${gcloud_credentials_path}")" "$gcloud_adc_path" "$(metadata_status "${gcloud_adc_path}")" "$github_credentials_path" "$(metadata_status "${github_credentials_path}")" "$expo_credentials_path" "$(metadata_status "${expo_credentials_path}")" "$eas_credentials_path" "$(metadata_status "${eas_credentials_path}")" "$REPO_CLONE_URL" "$repo_checkout_status" "$SKILLS_ROOT" "$workspace_skills_sync_status" "$OPENCLAW_POD_SKILLS_SYNC_REPORT_PATH" "$openclaw_pod_skills_sync_skill_status" "$project_bootstrap_skill_status" "$codex_cli_auth_setup_skill_status" "$pod_role_bootstrap_skill_status" "$eas_robot_auth_setup_skill_status" "$stitch_adc_setup_skill_status" "$codex_role_workflow_skill_status" "$codex_interactive_repo_work_skill_status" "$WORKSPACE_AGENTS_PATH" "$workspace_agents_status" "$WORKSPACE_ORGANIZATIONS_PATH" "$workspace_organizations_status" "$expo_mcp_auth_status" "$expo_cli_auth_status" "$repo_path_source" "$repo_migration_state" "$repo_warning" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -983,6 +1063,9 @@ const [
   workspaceOrganizationsStatus,
   expoMcpAuthStatus,
   expoCliAuthStatus,
+  repoPathSource,
+  repoMigrationState,
+  repoWarning,
 ] = process.argv.slice(2);
 
 function metadataFor(targetPath) {
@@ -1040,6 +1123,9 @@ function metadataFor(targetPath) {
 
 const blockers = [];
 if (managedPathStatus.startsWith('blocked')) blockers.push(managedPathStatus);
+if (repoCheckoutStatus === 'blocked_token_bearing_or_rejected') blockers.push('token-bearing REPO_CLONE_URL rejected');
+if (repoCheckoutStatus === 'ambiguous') blockers.push('repo-path-ambiguous');
+if (repoCheckoutStatus === 'clone_approval_required') blockers.push('repo-clone-approval-required');
 if (repoCheckoutStatus === 'blocked') blockers.push('repo-checkout-blocked');
 if (repoCheckoutStatus === 'clone_failed') blockers.push('repo-clone-failed');
 if (workspaceSkillsSyncStatus !== 'completed') blockers.push('workspace-skills-sync-blocked');
@@ -1071,6 +1157,9 @@ const report = {
   repo_checkout: {
     clone_url_status: /:\/\/[^/\s]+@/.test(repoCloneUrl) || /(?:token|password|secret|key)=/i.test(repoCloneUrl) ? 'token_bearing_or_rejected' : 'canonical_https',
     local_path: repoPath,
+    path_source: repoPathSource,
+    migration_state: repoMigrationState,
+    warning: repoWarning || null,
     status: repoCheckoutStatus,
   },
   workspace_skills: {
