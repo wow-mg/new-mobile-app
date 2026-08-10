@@ -1,0 +1,28 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css";
+@import "nativewind/theme";
+
+:root {
+  --console-bg: 222 47% 6%;
+  --console-surface: 220 32% 10%;
+  --console-surface-raised: 219 28% 14%;
+  --console-foreground: 210 40% 98%;
+  --console-muted: 215 20% 65%;
+  --console-line: 217 22% 23%;
+  --console-accent: 162 84% 52%;
+  --console-danger: 0 84% 62%;
+  --console-warning: 38 92% 50%;
+}
+
+@theme {
+  --color-console-bg: hsl(var(--console-bg));
+  --color-console-surface: hsl(var(--console-surface));
+  --color-console-surface-raised: hsl(var(--console-surface-raised));
+  --color-console-foreground: hsl(var(--console-foreground));
+  --color-console-muted: hsl(var(--console-muted));
+  --color-console-line: hsl(var(--console-line));
+  --color-console-accent: hsl(var(--console-accent));
+  --color-console-danger: hsl(var(--console-danger));
+  --color-console-warning: hsl(var(--console-warning));
+}
