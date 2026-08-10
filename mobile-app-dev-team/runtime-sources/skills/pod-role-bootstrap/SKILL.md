@@ -1,16 +1,16 @@
 ---
 name: pod-role-bootstrap
-description: Prepare an OpenClaw role pod to work on this WonderMove mobile app template runtime by resolving its WM role, aligning pnpm to the repo packageManager pin, installing checked-out repo dependencies only after explicit approval, running repo-local Codex pod preflight, and writing a redacted readiness report.
+description: Bootstrap WonderMove pods with deterministic Git identity, prompt-free Codex trust, pinned pnpm, and redacted readiness proof.
 ---
 
 # Pod Role Bootstrap
 
 Use this pod-native OpenClaw skill when an OpenClaw role pod must prepare a
-WonderMove mobile app template runtime repository for Codex-driven repo work.
-If the checkout is absent, the pod may acquire it only from an explicit
-non-secret `REPO_CLONE_URL` pod configuration.
+WonderMove mobile app checkout or Git worktree for Codex-driven repo work. If
+the checkout is absent, acquire it only from an explicit non-secret
+`REPO_CLONE_URL` pod configuration.
 
-Runtime shape:
+Runtime path:
 
 ```text
 /workspace/skills/pod-role-bootstrap/SKILL.md
@@ -18,140 +18,212 @@ Runtime shape:
 
 ## Safety Rules
 
-- Do not print auth token values, API keys, OAuth tokens, refresh tokens,
-  passwords, or full secret-bearing config contents.
-- Report auth, GitHub, EAS, MCP, and config readiness as status only.
-- Treat `REPO_CLONE_URL`, `GITHUB_TOKEN` presence, and `gh auth status` output
-  as status only. Do not print configured token or credential values.
-- Reject token-bearing clone URLs before both existing-checkout and missing-repo
-  recovery paths. The blocker string is `token-bearing REPO_CLONE_URL rejected`,
-  and reports must use only `token_bearing_or_rejected` status without echoing
-  the raw URL.
+- Never print auth tokens, API keys, OAuth tokens, refresh tokens, passwords,
+  secret values, or full secret-bearing config.
+- Report auth, GitHub, EAS, MCP, Git identity, and config readiness as status only.
+- Do not print auth token values.
+- The approved WowMG Git identity is non-secret attribution metadata. Configure
+  it deterministically; do not request per-pod Human approval and do not invent
+  another customer identity.
+- Reject token-bearing clone URLs before checkout or package setup. Report only
+  `token_bearing_or_rejected` and `token-bearing REPO_CLONE_URL rejected`.
+- Never auto-trust a new or changed non-managed hook hash. Fail closed unless
+  every review-required hash is in the reviewed manifest.
+- Do not use `--dangerously-bypass-hook-trust` as persisted trust.
 - Do not run live EAS, pod creation, image build/push, webhook, branch
-  protection, or platform provisioning commands.
-- Do not claim native Android E2E readiness from this bootstrap. Boram-like
-  pods have no usable local Android E2E environment.
-- Use this as a repo checkout/bootstrap contract, not as proof that OrbStack,
-  OpenClaw, GitHub branch protection, EAS, Confluence, webhook, or native
-  device behavior works.
+  protection, provider, payment, deployment, or production commands.
+- Do not claim native Android E2E readiness from this bootstrap.
 
 ## Role Resolution
 
-Resolve the role in this order:
+Resolve the operating role in this order:
 
 1. `WM_ROLE`
-2. First line of `/workspace/IDENTITY`
+2. Known `AGENT_ID` slug mapping
+3. `/workspace/IDENTITY.md` metadata when available
 
-If neither source exists, hard fail. If `WM_EXPECTED_ROLE` is present and does
-not match the resolved role, hard fail.
+Hard fail if no current role can be resolved. If `WM_EXPECTED_ROLE` is set and
+differs from the resolved role, hard fail.
 
 ## Workflow
 
-1. Resolve the role and verify or acquire the repo checkout path.
+### 1. Select or create the checkout/worktree
 
 ```bash
 export REPO_PATH="${REPO_PATH:-/workspace/projects/Wondermove-Inc/new-mobile-app}"
 bash /workspace/skills/pod-role-bootstrap/scripts/pod-bootstrap.sh
 ```
 
-The default checkout path is `/workspace/projects/Wondermove-Inc/new-mobile-app`. If that directory is
-missing, `REPO_CLONE_URL` must be configured by the pod environment and must be
-non-secret. If `REPO_CLONE_URL` contains embedded credentials, the bootstrap
-writes `token-bearing REPO_CLONE_URL rejected` and exits before clone or package
-setup. The bootstrap may run `gh auth status` as a redacted GitHub readiness
-check when the GitHub CLI is available. It does not print the clone URL token
-material or any token value.
+For exact-base work, create or select the bounded worktree first, set
+`REPO_PATH`, and optionally set `POD_ROLE_BOOTSTRAP_EXPECTED_HEAD` to the full
+required SHA. Bootstrap requires a clean worktree before trust registration.
 
-The checkout is not ready for Codex-managed repo work until
-`/workspace/CODEX_MANAGED_PATHS.md` contains the managed path entry for
-`/workspace/projects/Wondermove-Inc/new-mobile-app/`. If the entry is missing, bootstrap writes a
-status-only blocker report and exits non-zero instead of claiming readiness.
+Until this preflight is installed in a pod, reuse an already trusted clean path
+when possible. A reused path satisfies clean-head evidence with `HEAD`,
+`merge-base`, and `git status --short`; do not force a fresh path solely for
+novelty.
 
-2. Align package manager selection with the repo SoT.
+A linked worktree is managed when its Git common-directory repository root is
+listed in `/workspace/CODEX_MANAGED_PATHS.md`.
 
-The repo declares its package-manager pin in `package.json` `packageManager`.
-The bootstrap uses corepack to activate that repo-declared pin before
-`pnpm install --frozen-lockfile`. Before dependency
-installation, the agent must report the exact dependency install plan and wait
-for explicit approval unless the user already approved that install. In
-automation, set
-`POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true` only after that approval. Without it,
-the script writes a blocked readiness report with `pod-role-bootstrap install
-approval required` and exits before `pnpm install --frozen-lockfile`.
+### 2. Run mandatory identity, Codex trust, and GitHub auth preflight
 
-A pod whose active pnpm version does not match the repo-declared
-`packageManager` pin must not proceed as ready until the pin is corrected.
+Run immediately after checkout/worktree and managed-path validation, before
+Corepack, dependency installation, repo preflight, or Codex work.
 
-3. Run repo-local pod preflight.
+```bash
+REPO_PATH="$REPO_PATH" \
+  bash /workspace/skills/pod-role-bootstrap/scripts/configure-git-identity.sh
+
+python3 /workspace/skills/pod-role-bootstrap/scripts/codex-trust-preflight.py \
+  --cwd "$REPO_PATH" \
+  --allow-hook-hash-file /workspace/skills/pod-role-bootstrap/references/trusted-hook-hashes.txt
+```
+
+#### Deterministic Git identity
+
+Human Room 986 approved one standing formula for every role pod; no individual
+approval is needed:
+
+```text
+user.name  = {AgentName} (WowMG {RoleLabel} Agent)
+user.email = {agent-name-lowercase}@wow-mg.com
+```
+
+Current role labels are:
+
+- Chiara: `Product Planning`
+- Ana: `Design`
+- Anong: `Mobile App Dev`
+- Zara: `Mobile Architecture`
+- Pierre: `Backend`
+- Chaeyeon: `QA Release`
+
+Set both pod-global and repository-effective identity, then verify exact values.
+The email is attribution metadata and need not be a receiving mailbox. Unknown
+agent or role mappings fail closed rather than guessing.
+
+#### Codex project and hook trust
+
+1. `initialize` Codex App Server.
+2. Call ephemeral `thread/start` with worktree `cwd`, `workspace-write`, and no
+   turn. Official Codex docs state this marks the underlying Git project trusted
+   in user config.
+3. Call `hooks/list`.
+4. Fail closed on warnings/errors, non-project review-required hooks, or hashes
+   absent from the reviewed manifest.
+5. Persist approved current hashes through `config/batchWrite` at `hooks.state`
+   with `upsert`.
+6. Call `hooks/list` again and require no untrusted/modified non-managed hooks.
+
+Project trust is keyed to the underlying Git project root, so linked worktrees
+resolve to the shared canonical repository trust key.
+
+#### GitHub auth readiness
+
+After identity and Codex trust, require `gh auth status` to exit successfully
+before package setup or later work that may require push. Discard its stdout and
+stderr: report only `ready` or `blocked`, never tokens, `hosts.yml` contents,
+private account values, hosts, or secret-bearing config. Readiness does not
+establish managed-mount versus interactive-login provenance.
+
+The common pod template or platform owns credential injection. When the
+operator supplies a secret-only runtime variable, GitHub CLI consumes it from
+the existing process environment without bootstrap reading, echoing, copying,
+or persisting its value. Prefer `GH_TOKEN`; accept `GITHUB_TOKEN` for GitHub CLI
+compatibility. Detect only whether either variable is set, checking `GH_TOKEN`
+first, and never log the environment or pass a credential as a command
+argument. Bootstrap does not fetch from Secret Store, copy `hosts.yml`, write
+plaintext credentials, or implement Kubernetes/platform mounting.
+
+If an injected variable is present but readiness fails, report exactly:
+
+```text
+operator verifies the organization-managed GitHub credential injection for this pod and reruns pod-role-bootstrap
+```
+
+When no injected variable is present, missing `gh` or unsuccessful status fails
+closed with exactly this managed-injection-first, human-login-fallback
+remediation:
+
+```text
+operator attaches the existing organization-managed GitHub credential to the new pod using the same mount/injection mechanism as existing pods, or a human runs gh auth login interactively in the new pod terminal
+```
+
+Injected auth remains non-interactive. Never ask for a token value in chat and
+never copy credentials. Human device login is fallback only when managed secret
+injection is absent.
+
+Sources:
+
+- `https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md`
+- `https://developers.openai.com/codex/hooks/`
+- `https://developers.openai.com/codex/config-basic/`
+
+If hooks change, stop, review exact definitions and referenced tracked scripts,
+update the reviewed hash manifest through the skill lifecycle, then rerun.
+
+### 3. Align package manager and install only with approval
+
+Use `package.json#packageManager` as SoT. Activate its pinned pnpm before
+`pnpm install --frozen-lockfile`.
+
+The agent must report the exact dependency install plan and wait for explicit
+approval unless already approved. Set `POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true`
+only after that approval. Without it, write a blocked report and exit before
+installation. Never treat a prior stage as approval for explicit approval of
+the dependency installation.
+
+A mismatched pnpm version, frozen install failure, or unexpected
+lockfile/manifest/resolved-tree diff blocks readiness. Dependency additions or
+updates remain separately gated.
+
+### 4. Run repo-local pod preflight
 
 ```bash
 node scripts/codex-preflight.mjs --pod --json
 ```
 
-The preflight must report:
+Require status for role, Codex CLI, Node 22, pnpm pin, deterministic Git
+identity, GitHub auth, Chromium/RN Web, native local E2E=false, EAS cloud auth,
+`.codex/config.toml`, and `codex mcp list`.
 
-- role identity status
-- codex CLI candidate status
-- Node 22 status
-- pnpm packageManager pin match/mismatch
-- git identity status
-- GitHub auth status only
-- Chromium/RN Web capability
-- native local E2E capability as false for boram-like pods
-- EAS cloud auth material as status only
-- `.codex/config.toml` and `codex mcp list` status only
+A valid Codex candidate may be a matching native binary or executable Node
+wrapper when `codex --version`, `codex exec --help`, and the read-only smoke pass.
+Opposite-architecture native binaries remain blocked.
 
-Codex CLI candidate validation accepts either a native executable whose `file`
-architecture matches the pod host or an executable Node.js script/symlink such
-as `/workspace/.npm-global/bin/codex` when `codex --version`,
-`codex exec --help`, and the read-only headless smoke command all pass. An
-unknown `file` architecture for a script wrapper is not by itself a blocker.
-An explicit opposite-architecture native binary remains an `arch-mismatch`
-blocker.
+Remaining blocker handling:
 
-Preflight blockers are interpreted as follows:
+- `git-identity-missing` or mismatch after deterministic setup: bootstrap defect;
+  stop and report, do not request another Human identity approval.
+- `github-auth-unavailable`: when injection is detected, request operator
+  verification of that managed injection; otherwise request approved
+  mounted/managed auth with human-present `gh auth login` only as fallback.
+  Never request or print tokens.
+- `no-valid-codex-binary`: restore a valid Codex path and rerun.
 
-- `git-identity-missing`: configure a non-secret pod Git identity outside the
-  report path, then rerun bootstrap. Do not hardcode customer names or print
-  credential material.
-- `github-auth-unavailable`: inject approved GitHub auth material through the
-  pod environment or image policy and verify with `gh auth status`. Report only
-  available/missing status; never print token values or full auth config.
-- `no-valid-codex-binary`: ensure `codex --version`, `codex exec --help`, and
-  the read-only headless smoke command work from the resolved `codex` path.
+### 5. Write redacted readiness proof
 
-Blocked output must include a human-readable blocker translation. For
-`git-identity-missing`, request only one approved non-secret Git identity pair or
-an approved local handoff path, then let the agent configure Git and rerun
-bootstrap. For `github-auth-unavailable`, request only an approved mounted or
-managed GitHub auth source, or a human-present GitHub auth action such as
-`gh auth login` where the human enters credentials. Do not ask the user to create `/workspace/state/pod-role-bootstrap-report.json`; this skill writes that
-report itself.
-
-4. Write the readiness report under `/workspace/state/`.
-
-The default report path is:
-
-```text
-/workspace/state/pod-role-bootstrap-report.json
-```
-
-The report includes `repo_acquisition` and `managed_path` status so a reviewer
-can distinguish an existing checkout, a cloned checkout, and a blocked checkout
-whose `/workspace/CODEX_MANAGED_PATHS.md` policy is not ready.
+Write `/workspace/state/pod-role-bootstrap-report.json` by default. Include
+checkout acquisition, managed path, deterministic Git identity status, Codex
+startup trust, package-manager status, repo preflight, and status-only
+capabilities.
 
 ## Done When
 
-- role resolution succeeds
-- the repo checkout exists at `/workspace/projects/Wondermove-Inc/new-mobile-app`
-- the checkout came from an existing directory or explicit `REPO_CLONE_URL`
-- `/workspace/CODEX_MANAGED_PATHS.md` contains the managed path entry
-- pnpm is aligned to the repo-declared `packageManager` pin
-- repo dependency installation was explicitly approved with
-  `POD_ROLE_BOOTSTRAP_INSTALL_APPROVED=true`
-- `pnpm install --frozen-lockfile` exits 0
-- `node scripts/codex-preflight.mjs --pod --json` exits 0
-- the report is written under `/workspace/state/`
-- the report contains status and capability summaries only
+- role and known agent resolve
+- checkout/worktree exists and is clean
+- expected HEAD matches when configured
+- direct or Git-common-root managed path is verified
+- global and repository-effective Git identity exactly match the standing formula
+- Codex project trust is established noninteractively
+- enabled non-managed project hooks are trusted at reviewed hashes
+- repository-trust and hook-review prompts are absent
+- GitHub auth readiness is `ready`; otherwise the exact injection-aware
+  status-only remediation is reported
+- pnpm matches the repo pin
+- approved frozen install exits 0
+- repo-local Codex preflight exits 0
+- redacted report is written
 
-See `references/report-template.md` for the expected report shape.
+See `references/report-template.md`.

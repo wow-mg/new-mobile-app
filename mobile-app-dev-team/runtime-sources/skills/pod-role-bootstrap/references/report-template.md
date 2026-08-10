@@ -1,48 +1,56 @@
 # Pod Role Bootstrap Report Template
 
-Use this template for `/workspace/state/pod-role-bootstrap-report.json` or for a
-human-readable summary derived from it.
+Use this redacted shape for `/workspace/state/pod-role-bootstrap-report.json`.
 
 ```json
 {
-  "schema": "pod-role-bootstrap/v1",
+  "schema": "pod-role-bootstrap/v2",
   "status": "ready | blocked",
-  "role": "<resolved WM_ROLE or /workspace/IDENTITY first line>",
-  "repo_path": "/workspace/projects/Wondermove-Inc/new-mobile-app",
+  "role": "<resolved role>",
+  "repo_path": "<checkout or worktree path>",
   "repo_acquisition": "existing | cloned | missing REPO_CLONE_URL",
   "managed_path": {
     "registry": "/workspace/CODEX_MANAGED_PATHS.md",
-    "status": "present | missing registry | missing managed path entry"
+    "status": "present | present_via_git_common_root | missing registry | missing managed path entry"
+  },
+  "git_identity": {
+    "status": "configured",
+    "scope": "global_and_repository_effective",
+    "agent": "<known agent display name>",
+    "role": "<approved role label>",
+    "email_policy": "agent-name-lowercase@wow-mg.com",
+    "human_approval": "standing_room_986_2026-08-09_13:06_KST"
+  },
+  "codex_startup_trust": {
+    "status": "ready",
+    "canonical_project": "<shared Git project root>",
+    "head": "<full commit>",
+    "worktree_clean": true,
+    "project_trust": "trusted",
+    "hooks_discovered": 5,
+    "hooks_trusted_this_run": 0,
+    "hook_trust_statuses": ["trusted"],
+    "ephemeral_thread": true
+  },
+  "github_auth": {
+    "status": "ready | blocked",
+    "remediation": "null | operator verifies the organization-managed GitHub credential injection for this pod and reruns pod-role-bootstrap | operator attaches the existing organization-managed GitHub credential to the new pod using the same mount/injection mechanism as existing pods, or a human runs gh auth login interactively in the new pod terminal"
   },
   "package_manager": {
     "expected": "pnpm@9.15.9",
-    "status": "checked by bootstrap and preflight"
+    "status": "not_started | activated | install_completed"
   },
   "preflight": {
     "status": "available | blocked | skipped",
     "blockers": ["status-only blocker reason"],
     "result": {}
-  },
-  "capabilities": {
-    "rn_web_e2e": true,
-    "native_e2e_local": false,
-    "eas_cloud": "configured | missing"
-  },
-  "status_only": {
-    "git_identity": "configured | missing",
-    "github_auth": "available | missing",
-    "codex_config": "present | missing",
-    "codex_mcp": "available | missing",
-    "chromium": "available | missing"
   }
 }
 ```
 
-The `repo_acquisition` field records whether the checkout already existed,
-was cloned from explicit pod configuration, or was blocked because
-`REPO_CLONE_URL` was missing. The `managed_path` field records whether
-`/workspace/CODEX_MANAGED_PATHS.md` contains the required
-`/workspace/projects/Wondermove-Inc/new-mobile-app/` entry.
-
-Do not include auth token values, API keys, OAuth tokens, refresh tokens,
-passwords, full auth JSON, or full secret-bearing config contents.
+Never include auth token values, API keys, OAuth tokens, refresh tokens,
+passwords, `hosts.yml` contents, private account values, full auth JSON, or full
+secret-bearing config contents. GitHub auth readiness does not establish or
+report managed-mount versus interactive-login provenance. Environment-variable
+presence may select remediation, but neither the variable name nor its value is
+persisted in this report.
