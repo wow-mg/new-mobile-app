@@ -32,6 +32,7 @@ resolve_role() {
     chiara) printf '%s\n' "Product/Planning" ;;
     ana) printf '%s\n' "Design" ;;
     anong) printf '%s\n' "Mobile App Dev" ;;
+    mobile2) printf '%s\n' "Mobile App Dev" ;;
     zara) printf '%s\n' "Mobile Architect" ;;
     pierre) printf '%s\n' "Backend/API Integrator" ;;
     chaeyeon) printf '%s\n' "QA/Release" ;;

@@ -20,6 +20,7 @@ case "${agent_slug}" in
   chiara) agent_name="Chiara"; role_label="Product Planning"; expected_role="Product/Planning" ;;
   ana) agent_name="Ana"; role_label="Design"; expected_role="Design" ;;
   anong) agent_name="Anong"; role_label="Mobile App Dev"; expected_role="Mobile App Dev" ;;
+  mobile2) agent_name="Mobile App Dev #2"; role_label="Mobile App Dev"; expected_role="Mobile App Dev" ;;
   zara) agent_name="Zara"; role_label="Mobile Architecture"; expected_role="Mobile Architect" ;;
   pierre) agent_name="Pierre"; role_label="Backend"; expected_role="Backend/API Integrator" ;;
   chaeyeon) agent_name="Chaeyeon"; role_label="QA Release"; expected_role="QA/Release" ;;
