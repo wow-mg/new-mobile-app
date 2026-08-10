@@ -185,6 +185,25 @@ Do not hardcode customer app names, bundle IDs, API URLs, tokens, or credentials
     runtime configuration.
   - `PAYMENT_PROVIDER_MERCHANT_ID`: optional private merchant identifier.
   - `PAYMENT_PROVIDER_SECRET`: optional private provider credential.
+  - Dedicated mobile Inicis boundary keys are private runtime inputs. Accepted
+    key names are `INICIS_MOBILE_ENABLED`,
+    `INICIS_MOBILE_ALLOWED_METHODS`,
+    `INICIS_MOBILE_NEW_CHECKOUT_DISABLED`,
+    `INICIS_MOBILE_IN_FLIGHT_DRAIN_SUPPORTED`,
+    `INICIS_MOBILE_STATUS_RECONCILIATION_SUPPORTED`,
+    `INICIS_MOBILE_MID`, `INICIS_MOBILE_HASH_KEY`,
+    `INICIS_MOBILE_SIGN_KEY`, `INICIS_INIAPI_MID`,
+    `INICIS_INIAPI_KEY`, `INICIS_INIAPI_CLIENT_IP`, and
+    `INICIS_INIAPI_FULL_REFUND_SUPPORTED`.
+  - `INICIS_MOBILE_ALLOWED_METHODS` is a case-sensitive JSON array containing
+    unique values from `card`, `kakaoPay`, `naverPay`, and `tossPay`; it is
+    non-empty when `INICIS_MOBILE_ENABLED=true`.
+  - Dedicated `INICIS_MOBILE_` / `INICIS_INIAPI_` keys are mutually exclusive
+    with the generic `PAYMENT_PROVIDER_*` keys. Unknown-key scanning is limited
+    to those two Inicis prefixes.
+  - `INICIS_MOBILE_SIGN_KEY` is optional and unconfigured for Lane A3; it is not
+    injected, serialized, logged, attached, or reported by the API env parser.
+    Missing MID/provider metadata is not a local parser blocker.
   - Payment provider values are secret-injected for sandbox/dev-staging only.
     They must not be exposed through `EXPO_PUBLIC_*`, logs, committed files, or
     API responses. Production payment configuration and live payment proof are
