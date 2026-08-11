@@ -1253,6 +1253,18 @@ exports[`POOL+KO participant published display flow captures the participant bra
         >
           서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름
         </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          해당 사이트에서 판매되는 모든 상품의 환불 및 모든 민원에 대한 책임은 ‘와우매니지먼트그룹’에 있습니다.
+        </Text>
         <View
           style={
             {
@@ -2005,6 +2017,18 @@ exports[`POOL+KO participant published display flow keeps the existing app games
           }
         >
           서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름
+        </Text>
+        <Text
+          style={
+            {
+              "color": "#6b7280",
+              "fontFamily": "Noto Sans KR, Inter, SF Pro Display, system-ui, sans-serif",
+              "fontSize": 13,
+              "lineHeight": 19,
+            }
+          }
+        >
+          해당 사이트에서 판매되는 모든 상품의 환불 및 모든 민원에 대한 책임은 ‘와우매니지먼트그룹’에 있습니다.
         </Text>
         <View
           style={
