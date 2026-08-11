@@ -359,6 +359,7 @@ describe('Home screen', () => {
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/대표번호: 02-570-1900/);
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/판매상품: 피클볼 대회 참가권, 레슨 예약, 코트 대관, 행사\/클리닉 참가권/);
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름/);
+    expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/해당 사이트에서 판매되는 모든 상품의 환불 및 모든 민원에 대한 책임은 ‘와우매니지먼트그룹’에 있습니다\./);
 
     fireEvent.press(screen.getByTestId('mypage-privacy-link'));
     expect(mockPush).toHaveBeenLastCalledWith('/privacy-policy');
@@ -386,6 +387,7 @@ describe('Home screen', () => {
     expect(screen.getByTestId('privacy-policy-screen')).toHaveTextContent(/선택적으로 수집/);
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/판매상품: 피클볼 대회 참가권, 레슨 예약, 코트 대관, 행사\/클리닉 참가권/);
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름/);
+    expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/해당 사이트에서 판매되는 모든 상품의 환불 및 모든 민원에 대한 책임은 ‘와우매니지먼트그룹’에 있습니다\./);
     expect(screen.queryByTestId('login-artboard')).toBeNull();
   });
 
@@ -397,6 +399,7 @@ describe('Home screen', () => {
     expect(screen.getByTestId('terms-screen')).toHaveTextContent(/이 용 약 관/);
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/판매상품: 피클볼 대회 참가권, 레슨 예약, 코트 대관, 행사\/클리닉 참가권/);
     expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/서비스 제공기간: 결제일로부터 해당 대회·레슨·대관·행사 종료 시까지 또는 상품별 상세 안내에 따름/);
+    expect(screen.getByTestId('company-legal-footer')).toHaveTextContent(/해당 사이트에서 판매되는 모든 상품의 환불 및 모든 민원에 대한 책임은 ‘와우매니지먼트그룹’에 있습니다\./);
     expect(screen.queryByTestId('login-artboard')).toBeNull();
   });
 
