@@ -3,17 +3,229 @@ on:
   workflow_run:
     workflows: ['Quality gate']
     types: [completed]
+  pull_request_target:
+    types: [labeled, synchronize, unlabeled, converted_to_draft, closed, edited, reopened, ready_for_review]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
+  approval-and-revocation:
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      statuses: write
+    concurrency:
+      group: auto-merge-approval-${{ github.repository }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      AUTO_MERGE_HUMAN_APPROVERS: ${{ vars.AUTO_MERGE_HUMAN_APPROVERS }}
+    steps:
+      - name: Record or revoke current-head human approval
+        run: |
+          set -euo pipefail
+
+          event_json="$(cat "$GITHUB_EVENT_PATH")"
+
+          approval_json="$(EVENT_JSON="$event_json" node <<'NODE_APPROVAL_EVENT'
+          const HUMAN_LABEL = 'human-approved';
+          const APPROVAL_CONTEXT = 'human-approved/current-head';
+
+          function parseJson(name) {
+            try {
+              return JSON.parse(process.env[name] || '{}');
+            } catch (error) {
+              console.error(`${name} must be valid JSON: ${error.message}`);
+              process.exit(1);
+            }
+          }
+
+          function approverSet() {
+            const raw = process.env.AUTO_MERGE_HUMAN_APPROVERS || '';
+            const names = raw.split(',').map((name) => name.trim()).filter(Boolean);
+            return new Set(names);
+          }
+
+          const event = parseJson('EVENT_JSON');
+          const pr = event.pull_request;
+          const actor = event.sender?.login;
+          const allowedApprovers = approverSet();
+
+          if (event.action !== 'labeled') {
+            console.log(JSON.stringify({ decision: 'SKIP_NOT_LABEL_EVENT' }));
+            process.exit(0);
+          }
+
+          if (event.label?.name !== HUMAN_LABEL) {
+            console.log(JSON.stringify({ decision: 'SKIP_NOT_EXACT_LABEL' }));
+            process.exit(0);
+          }
+
+          if (!actor || !allowedApprovers.has(actor)) {
+            console.log(JSON.stringify({ decision: 'SKIP_UNAUTHORIZED_ACTOR', actor: actor || null }));
+            process.exit(0);
+          }
+
+          if (!pr || pr.state !== 'open') {
+            console.log(JSON.stringify({ decision: 'SKIP_NOT_OPEN' }));
+            process.exit(0);
+          }
+
+          if (pr.draft === true) {
+            console.log(JSON.stringify({ decision: 'SKIP_DRAFT' }));
+            process.exit(0);
+          }
+
+          if (pr.base?.ref !== 'main') {
+            console.log(JSON.stringify({ decision: 'SKIP_WRONG_BASE' }));
+            process.exit(0);
+          }
+
+          if (typeof pr.head?.sha !== 'string' || pr.head.sha.length === 0) {
+            console.error('Refusing approval marker because pull request head SHA is missing.');
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            decision: 'CREATE_CURRENT_HEAD_APPROVAL',
+            context: APPROVAL_CONTEXT,
+            headSha: pr.head.sha,
+            actor,
+            prNumber: pr.number,
+          }));
+          NODE_APPROVAL_EVENT
+          )"
+
+          approval_decision="$(APPROVAL_JSON="$approval_json" node -e "console.log(JSON.parse(process.env.APPROVAL_JSON).decision)")"
+          if [ "$approval_decision" = "CREATE_CURRENT_HEAD_APPROVAL" ]; then
+            approval_head="$(APPROVAL_JSON="$approval_json" node -e "console.log(JSON.parse(process.env.APPROVAL_JSON).headSha)")"
+            approval_context="$(APPROVAL_JSON="$approval_json" node -e "console.log(JSON.parse(process.env.APPROVAL_JSON).context)")"
+            approval_actor="$(APPROVAL_JSON="$approval_json" node -e "console.log(JSON.parse(process.env.APPROVAL_JSON).actor)")"
+            echo "Recording current-head human approval for $approval_head."
+            gh api \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${GITHUB_REPOSITORY}/statuses/${approval_head}" \
+              -f state=success \
+              -f context="$approval_context" \
+              -f description="Current-head human-approved by ${approval_actor}"
+          else
+            echo "Approval marker decision: $approval_decision."
+          fi
+
+          revocation_json="$(EVENT_JSON="$event_json" node <<'NODE_REVOCATION_EVENT'
+          const HUMAN_LABEL = 'human-approved';
+          const APPROVAL_CONTEXT = 'human-approved/current-head';
+          const revocationActions = new Set([
+            'synchronize',
+            'converted_to_draft',
+            'closed',
+            'reopened',
+            'ready_for_review',
+          ]);
+
+          function parseJson(name) {
+            try {
+              return JSON.parse(process.env[name] || '{}');
+            } catch (error) {
+              console.error(`${name} must be valid JSON: ${error.message}`);
+              process.exit(1);
+            }
+          }
+
+          function hasExactLabel(pr) {
+            const labels = pr?.labels;
+            if (!Array.isArray(labels)) return false;
+            return labels.some((label) => label?.name === HUMAN_LABEL);
+          }
+
+          const event = parseJson('EVENT_JSON');
+          const pr = event.pull_request;
+          const baseChanged = Boolean(event.changes?.base);
+          const headChanged = Boolean(event.changes?.head);
+          const exactUnlabel = event.action === 'unlabeled' && event.label?.name === HUMAN_LABEL;
+          const shouldRevoke = exactUnlabel || revocationActions.has(event.action) || baseChanged || headChanged;
+
+          if (!shouldRevoke || !pr) {
+            console.log(JSON.stringify({ decision: 'SKIP_NO_REVOCATION' }));
+            process.exit(0);
+          }
+
+          const headSha = pr.head?.sha;
+          if (typeof headSha !== 'string' || headSha.length === 0) {
+            console.error('Refusing revocation because pull request head SHA is missing.');
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            decision: 'REVOKE_CURRENT_HEAD_APPROVAL',
+            prNumber: pr.number,
+            prNodeId: pr.node_id,
+            headSha,
+            context: APPROVAL_CONTEXT,
+            actions: {
+              removeLabel: event.action !== 'unlabeled' && hasExactLabel(pr),
+              invalidateStatus: true,
+              disableAutoMerge: true,
+            },
+          }));
+          NODE_REVOCATION_EVENT
+          )"
+
+          revocation_decision="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).decision)")"
+          if [ "$revocation_decision" != "REVOKE_CURRENT_HEAD_APPROVAL" ]; then
+            echo "Revocation decision: $revocation_decision."
+            exit 0
+          fi
+
+          remove_label="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).actions.removeLabel)")"
+          invalidate_status="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).actions.invalidateStatus)")"
+          disable_auto_merge="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).actions.disableAutoMerge)")"
+          pr_number="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).prNumber)")"
+          pr_node_id="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).prNodeId)")"
+          revocation_head="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).headSha)")"
+          revocation_context="$(REVOCATION_JSON="$revocation_json" node -e "console.log(JSON.parse(process.env.REVOCATION_JSON).context)")"
+
+          if [ "$remove_label" = "true" ]; then
+            echo "Removing human-approved from PR #$pr_number."
+            gh api \
+              -X DELETE \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${GITHUB_REPOSITORY}/issues/${pr_number}/labels/human-approved" || true
+          fi
+
+          if [ "$invalidate_status" = "true" ]; then
+            echo "Invalidating current-head approval marker for $revocation_head."
+            gh api \
+              -X POST \
+              -H "Accept: application/vnd.github+json" \
+              "/repos/${GITHUB_REPOSITORY}/statuses/${revocation_head}" \
+              -f state=failure \
+              -f context="$revocation_context" \
+              -f description="Current-head human-approved revoked"
+          fi
+
+          if [ "$disable_auto_merge" = "true" ]; then
+            echo "Disabling pending native auto-merge for PR #$pr_number."
+            gh api graphql \
+              -f query='mutation($pullRequestId: ID!) { disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) { clientMutationId } }' \
+              -f pullRequestId="$pr_node_id"
+          fi
+
   enable-auto-merge:
     if: >-
+      github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: read
+    concurrency:
+      group: auto-merge-enable-${{ github.repository }}-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
     steps:
       - name: Enable GitHub native auto-merge
         env:
@@ -28,57 +240,207 @@ jobs:
               "/repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/pulls"
           )"
 
-          pr_json="$(PRS_JSON="$prs_json" node <<'NODE'
-          const prs = JSON.parse(process.env.PRS_JSON);
+          candidate_json="$(PRS_JSON="$prs_json" node <<'NODE_SELECT_CANDIDATE'
+          function parseJson(name) {
+            try {
+              return JSON.parse(process.env[name] || 'null');
+            } catch (error) {
+              console.error(`${name} must be valid JSON: ${error.message}`);
+              process.exit(1);
+            }
+          }
+
+          const prs = parseJson('PRS_JSON');
+          if (!Array.isArray(prs)) {
+            console.error('Pull request lookup response must be an array.');
+            process.exit(1);
+          }
+
           const matches = prs.filter((pr) =>
-            pr.state == 'open' &&
-            pr.base?.ref == 'main' &&
-            pr.head?.sha == process.env.HEAD_SHA
+            pr?.state === 'open' &&
+            pr?.base?.ref === 'main' &&
+            pr?.head?.sha === process.env.HEAD_SHA
           );
 
-          if (matches.length == 0) {
-            console.log('SKIP_NO_MATCH');
+          if (matches.length === 0) {
+            console.log(JSON.stringify({ decision: 'SKIP_NO_MATCH' }));
             process.exit(0);
           }
 
           if (matches.length > 1) {
-            console.error(`Refusing auto-merge because ${matches.length} open main pull requests match head ${process.env.HEAD_SHA}.`);
+            console.error(`Refusing auto-merge because ${matches.length} open main pull requests ambiguously match head ${process.env.HEAD_SHA}.`);
             process.exit(1);
           }
 
-          console.log(JSON.stringify({ url: matches[0].html_url }));
-          NODE
+          console.log(JSON.stringify({
+            decision: 'CANDIDATE_ACCEPTED',
+            url: matches[0].html_url,
+            number: matches[0].number,
+          }));
+          NODE_SELECT_CANDIDATE
           )"
 
-          if [ "$pr_json" = "SKIP_NO_MATCH" ]; then
+          candidate_decision="$(CANDIDATE_JSON="$candidate_json" node -e "console.log(JSON.parse(process.env.CANDIDATE_JSON).decision)")"
+          if [ "$candidate_decision" = "SKIP_NO_MATCH" ]; then
             echo "Skipping auto-merge because no open main pull request matches head $HEAD_SHA."
             exit 0
           fi
 
-          PR_URL="$(PR_JSON="$pr_json" node -e "console.log(JSON.parse(process.env.PR_JSON).url)")"
-          pr_json="$(gh pr view "$PR_URL" --json state,isDraft,headRefOid,baseRefName)"
-          PR_JSON="$pr_json" node <<'NODE'
-          const pr = JSON.parse(process.env.PR_JSON);
+          PR_URL="$(CANDIDATE_JSON="$candidate_json" node -e "console.log(JSON.parse(process.env.CANDIDATE_JSON).url)")"
 
-          if (pr.state != 'OPEN') {
-            console.log(`Skipping auto-merge because PR state is ${pr.state}.`);
+          pr_json="$(gh pr view "$PR_URL" --json state,isDraft,headRefOid,baseRefName,labels,number)"
+          statuses_json="$(gh api -H "Accept: application/vnd.github+json" "/repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status")"
+          ready_json="$(PR_JSON="$pr_json" STATUSES_JSON="$statuses_json" node <<'NODE_VALIDATE_READY_PR'
+          const HUMAN_LABEL = 'human-approved';
+          const APPROVAL_CONTEXT = 'human-approved/current-head';
+
+          function parseJson(name) {
+            try {
+              return JSON.parse(process.env[name] || '{}');
+            } catch (error) {
+              console.error(`${name} must be valid JSON: ${error.message}`);
+              process.exit(1);
+            }
+          }
+
+          function hasExactHumanApprovalLabel(pr) {
+            if (!Array.isArray(pr.labels)) {
+              console.error('Pull request labels must be an array.');
+              process.exit(1);
+            }
+            return pr.labels.some((label) => label?.name === HUMAN_LABEL);
+          }
+
+          function hasCurrentHeadApproval(statusesJson) {
+            if (!Array.isArray(statusesJson.statuses)) {
+              console.error('Commit status response statuses must be an array.');
+              process.exit(1);
+            }
+            return statusesJson.statuses.some((status) =>
+              status?.context === APPROVAL_CONTEXT &&
+              status?.state === 'success'
+            );
+          }
+
+          const pr = parseJson('PR_JSON');
+          const statusesJson = parseJson('STATUSES_JSON');
+
+          if (pr.state !== 'OPEN') {
+            console.log(JSON.stringify({ decision: 'SKIP_NOT_OPEN' }));
             process.exit(0);
           }
 
-          if (pr.isDraft == true) {
-            console.log('Skipping auto-merge because PR is still draft.');
+          if (pr.isDraft === true) {
+            console.log(JSON.stringify({ decision: 'SKIP_DRAFT' }));
             process.exit(0);
           }
 
-          if (pr.baseRefName != 'main') {
-            console.log(`Skipping auto-merge because PR base is ${pr.baseRefName}.`);
+          if (pr.baseRefName !== 'main') {
+            console.log(JSON.stringify({ decision: 'SKIP_WRONG_BASE' }));
             process.exit(0);
           }
 
-          if (pr.headRefOid != process.env.HEAD_SHA) {
+          if (pr.headRefOid !== process.env.HEAD_SHA) {
             console.error(`Refusing auto-merge because PR head ${pr.headRefOid} does not match workflow head ${process.env.HEAD_SHA}.`);
             process.exit(1);
           }
-          NODE
+
+          if (!hasExactHumanApprovalLabel(pr)) {
+            console.log(JSON.stringify({ decision: 'SKIP_NO_HUMAN_APPROVAL' }));
+            process.exit(0);
+          }
+
+          if (!hasCurrentHeadApproval(statusesJson)) {
+            console.log(JSON.stringify({ decision: 'SKIP_NO_CURRENT_HEAD_APPROVAL' }));
+            process.exit(0);
+          }
+
+          console.log(JSON.stringify({ decision: 'READY_TO_MERGE', prNumber: pr.number }));
+          NODE_VALIDATE_READY_PR
+          )"
+
+          ready_decision="$(READY_JSON="$ready_json" node -e "console.log(JSON.parse(process.env.READY_JSON).decision)")"
+          if [ "$ready_decision" != "READY_TO_MERGE" ]; then
+            echo "Skipping auto-merge because guard decision is $ready_decision."
+            exit 0
+          fi
+
+          echo "Re-reading PR state, labels, and current-head approval immediately before merge."
+          final_pr_json="$(gh pr view "$PR_URL" --json state,isDraft,headRefOid,baseRefName,labels,number)"
+          final_statuses_json="$(gh api -H "Accept: application/vnd.github+json" "/repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status")"
+          final_ready_json="$(PR_JSON="$final_pr_json" STATUSES_JSON="$final_statuses_json" node <<'NODE_VALIDATE_READY_PR'
+          const HUMAN_LABEL = 'human-approved';
+          const APPROVAL_CONTEXT = 'human-approved/current-head';
+
+          function parseJson(name) {
+            try {
+              return JSON.parse(process.env[name] || '{}');
+            } catch (error) {
+              console.error(`${name} must be valid JSON: ${error.message}`);
+              process.exit(1);
+            }
+          }
+
+          function hasExactHumanApprovalLabel(pr) {
+            if (!Array.isArray(pr.labels)) {
+              console.error('Pull request labels must be an array.');
+              process.exit(1);
+            }
+            return pr.labels.some((label) => label?.name === HUMAN_LABEL);
+          }
+
+          function hasCurrentHeadApproval(statusesJson) {
+            if (!Array.isArray(statusesJson.statuses)) {
+              console.error('Commit status response statuses must be an array.');
+              process.exit(1);
+            }
+            return statusesJson.statuses.some((status) =>
+              status?.context === APPROVAL_CONTEXT &&
+              status?.state === 'success'
+            );
+          }
+
+          const pr = parseJson('PR_JSON');
+          const statusesJson = parseJson('STATUSES_JSON');
+
+          if (pr.state !== 'OPEN') {
+            console.log(JSON.stringify({ decision: 'SKIP_NOT_OPEN' }));
+            process.exit(0);
+          }
+
+          if (pr.isDraft === true) {
+            console.log(JSON.stringify({ decision: 'SKIP_DRAFT' }));
+            process.exit(0);
+          }
+
+          if (pr.baseRefName !== 'main') {
+            console.log(JSON.stringify({ decision: 'SKIP_WRONG_BASE' }));
+            process.exit(0);
+          }
+
+          if (pr.headRefOid !== process.env.HEAD_SHA) {
+            console.error(`Refusing auto-merge because PR head ${pr.headRefOid} does not match workflow head ${process.env.HEAD_SHA}.`);
+            process.exit(1);
+          }
+
+          if (!hasExactHumanApprovalLabel(pr)) {
+            console.log(JSON.stringify({ decision: 'SKIP_NO_HUMAN_APPROVAL' }));
+            process.exit(0);
+          }
+
+          if (!hasCurrentHeadApproval(statusesJson)) {
+            console.log(JSON.stringify({ decision: 'SKIP_NO_CURRENT_HEAD_APPROVAL' }));
+            process.exit(0);
+          }
+
+          console.log(JSON.stringify({ decision: 'READY_TO_MERGE', prNumber: pr.number }));
+          NODE_VALIDATE_READY_PR
+          )"
+
+          final_ready_decision="$(FINAL_READY_JSON="$final_ready_json" node -e "console.log(JSON.parse(process.env.FINAL_READY_JSON).decision)")"
+          if [ "$final_ready_decision" != "READY_TO_MERGE" ]; then
+            echo "Skipping auto-merge because final guard decision is $final_ready_decision."
+            exit 0
+          fi
 
           gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"

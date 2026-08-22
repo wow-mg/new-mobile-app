@@ -1,0 +1,15 @@
+{
+  "name": "invalid-auto-merge-missing-concurrency",
+  "valid": false,
+  "mutations": [
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "concurrency:",
+      "to": "x-concurrency:"
+    }
+  ],
+  "expectedErrors": [
+    "auto-merge.yml must define concurrency protection"
+  ]
+}

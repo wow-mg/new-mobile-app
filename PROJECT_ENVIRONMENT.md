@@ -459,10 +459,15 @@ Do not hardcode customer app names, bundle IDs, API URLs, tokens, or credentials
 - GitHub auto-merge workflow: `.github/workflows/auto-merge.yml`.
   - Triggered by successful `Quality gate` `workflow_run` events for pull requests targeting `main`.
   - Resolves the target pull request from the completed workflow run `head_sha` through GitHub's commit pull-request API, then proceeds only when exactly one open pull request targets `main` and still matches that head SHA.
+  - Requires exact case-sensitive `human-approved` on the current PR head plus a successful `human-approved/current-head` commit status marker on the same head SHA.
+  - The current-head marker is created only by the default-branch API workflow path when the exact label is applied by a GitHub login listed in the non-secret repository variable `AUTO_MERGE_HUMAN_APPROVERS`; missing or non-matching configuration fails closed.
+  - Uses `pull_request_target` only for default-branch API approval/revocation handling. It must not check out, execute, import, or evaluate pull request head code.
+  - Revokes current-head approval and disables any pending native auto-merge request on synchronize/head change, exact-label unlabel, draft conversion, close, base change, or equivalent approval revocation.
+  - Re-reads PR state, base, head, draft status, labels, and the current-head approval marker immediately before requesting native auto-merge.
   - Uses GitHub native auto-merge through `gh pr merge --auto --squash --match-head-commit`.
   - Does not check out or execute pull request head code.
   - Does not bypass required reviews, required status checks, branch protection, rulesets, or merge queue requirements.
-  - Requires the external GitHub repository setting `Allow auto-merge` and sufficient workflow token permissions; local validators cannot prove those live settings.
+  - Requires the external GitHub repository setting `Allow auto-merge`, sufficient workflow token permissions, the exact `human-approved` label, configured `AUTO_MERGE_HUMAN_APPROVERS`, branch protection/rulesets, and required checks; local validators cannot prove those live settings or label governance.
 - The quality gate relies on root `package.json` `packageManager` as the single
   pnpm version SoT; `pnpm/action-setup@v4` must not set a separate `version`
   input.

@@ -178,22 +178,39 @@ function validateAutoMergeWorkflow(errors, autoMerge) {
     return;
   }
 
+  const validateReadyBlockCount = (autoMerge.match(/node <<'NODE_VALIDATE_READY_PR'/g) || []).length;
+  const concurrencyCount = (autoMerge.match(/^\s*concurrency:\s*$/gm) || []).length;
+  const approvalContextCount = (autoMerge.match(/human-approved\/current-head/g) || []).length;
+
   const requiredSnippets = [
     ['auto-merge.yml must trigger on workflow_run', /workflow_run:/],
+    ['auto-merge.yml must use pull_request_target only for default-branch API approval and revocation events', /pull_request_target:/],
     ['auto-merge.yml must listen for Quality gate workflow', /workflows:\s*\[\s*['"]Quality gate['"]\s*\]/],
     ['auto-merge.yml must run only on completed workflow_run events', /types:\s*\[\s*completed\s*\]/],
+    ['auto-merge.yml must handle human approval and revocation pull request lifecycle events', /types:\s*\[[^\]]*labeled[^\]]*synchronize[^\]]*unlabeled[^\]]*converted_to_draft[^\]]*closed[^\]]*edited/s],
     ['auto-merge.yml must require pull_request source event', /github\.event\.workflow_run\.event\s*==\s*['"]pull_request['"]/],
     ['auto-merge.yml must require successful Quality gate conclusion', /github\.event\.workflow_run\.conclusion\s*==\s*['"]success['"]/],
     ['auto-merge.yml must query pull requests by workflow head SHA', /\/repos\/\$\{GITHUB_REPOSITORY\}\/commits\/\$\{HEAD_SHA\}\/pulls/],
     ['auto-merge.yml must require exactly one matching open main pull request', /matches\.length\s*>\s*1/],
-    ['auto-merge.yml must require base branch main', /baseRefName\s*!=\s*['"]main['"]/],
+    ['auto-merge.yml must require base branch main', /baseRefName\s*!={1,2}\s*['"]main['"]/],
     ['auto-merge.yml must grant contents write permission', /contents:\s*write/],
     ['auto-merge.yml must grant pull-requests write permission', /pull-requests:\s*write/],
+    ['auto-merge.yml must grant statuses write permission for current-head approval markers', /statuses:\s*write/],
     ['auto-merge.yml must pass HEAD_SHA from workflow_run head_sha', /HEAD_SHA:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}/],
     ['auto-merge.yml must inspect PR state before merge', /gh pr view "\$PR_URL"/],
-    ['auto-merge.yml must skip closed PRs', /pr\.state\s*!=\s*['"]OPEN['"]/],
-    ['auto-merge.yml must skip draft PRs', /isDraft\s*==\s*true/],
-    ['auto-merge.yml must verify PR head SHA matches workflow_run head_sha', /headRefOid\s*!=\s*process\.env\.HEAD_SHA/],
+    ['auto-merge.yml must skip closed PRs', /pr\.state\s*!={1,2}\s*['"]OPEN['"]/],
+    ['auto-merge.yml must skip draft PRs', /isDraft\s*={2,3}\s*true/],
+    ['auto-merge.yml must verify PR head SHA matches workflow_run head_sha', /headRefOid\s*!={1,2}\s*process\.env\.HEAD_SHA/],
+    ['auto-merge.yml must require exact human-approved label', /const HUMAN_LABEL\s*=\s*['"]human-approved['"]/],
+    ['auto-merge.yml must validate PR labels as structured API data', /Array\.isArray\(pr\.labels\)/],
+    ['auto-merge.yml must skip when exact human-approved label is absent', /SKIP_NO_HUMAN_APPROVAL/],
+    ['auto-merge.yml must require current-head human approval marker', /const APPROVAL_CONTEXT\s*=\s*['"]human-approved\/current-head['"]/],
+    ['auto-merge.yml must read commit statuses for the workflow head SHA', /\/repos\/\$\{GITHUB_REPOSITORY\}\/commits\/\$\{HEAD_SHA\}\/status/],
+    ['auto-merge.yml must enforce authorized human approver configuration', /AUTO_MERGE_HUMAN_APPROVERS/],
+    ['auto-merge.yml must fail closed for unauthorized human approval actors', /SKIP_UNAUTHORIZED_ACTOR/],
+    ['auto-merge.yml must create current-head approval status only from default-branch API workflow code', /CREATE_CURRENT_HEAD_APPROVAL/],
+    ['auto-merge.yml must invalidate current-head approval on revocation', /REVOKE_CURRENT_HEAD_APPROVAL/],
+    ['auto-merge.yml must disable pending native auto-merge on revocation', /disablePullRequestAutoMerge/],
     ['auto-merge.yml must use GitHub native auto-merge', /gh pr merge "\$PR_URL" --auto/],
     ['auto-merge.yml must use squash merge strategy non-interactively', /--squash/],
     ['auto-merge.yml must guard the exact head commit', /--match-head-commit "\$HEAD_SHA"/],
@@ -203,13 +220,22 @@ function validateAutoMergeWorkflow(errors, autoMerge) {
     if (!pattern.test(autoMerge)) errors.push(message);
   }
 
+  if (validateReadyBlockCount < 2) {
+    errors.push('auto-merge.yml must re-read PR labels and current-head approval immediately before merge');
+  }
+  if (concurrencyCount < 2) {
+    errors.push('auto-merge.yml must define concurrency protection');
+  }
+  if (approvalContextCount < 4) {
+    errors.push('auto-merge.yml must require current-head human approval marker');
+  }
   if (/--admin/.test(autoMerge)) {
     errors.push('auto-merge.yml must not use --admin');
   }
   if (/actions\/checkout@/.test(autoMerge)) {
     errors.push('auto-merge.yml must not check out PR code');
   }
-  if (/PAT|PERSONAL_ACCESS_TOKEN|secrets\.(?!GITHUB_TOKEN\b)|ghp_|github_pat_/i.test(autoMerge)) {
+  if (/\bPAT\b|PERSONAL_ACCESS_TOKEN|secrets\.(?!GITHUB_TOKEN\b)|ghp_|github_pat_/i.test(autoMerge)) {
     errors.push('auto-merge.yml must not use PATs or hardcoded tokens');
   }
 }

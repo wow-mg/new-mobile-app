@@ -1,0 +1,15 @@
+{
+  "name": "invalid-auto-merge-missing-revocation",
+  "valid": false,
+  "mutations": [
+    {
+      "type": "replace",
+      "file": ".github/workflows/auto-merge.yml",
+      "from": "disablePullRequestAutoMerge",
+      "to": "autoMergeRequest"
+    }
+  ],
+  "expectedErrors": [
+    "auto-merge.yml must disable pending native auto-merge on revocation"
+  ]
+}
